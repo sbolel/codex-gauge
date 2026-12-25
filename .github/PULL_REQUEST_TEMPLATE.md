@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] Changes follow the [contributing guidelines](https://github.com/sbolel/codex-quota-status/blob/main/CONTRIBUTING.md).
+- [ ] Changes follow the [contributing guidelines](https://github.com/sbolel/codex-gauge/blob/main/CONTRIBUTING.md).
 - [ ] Relevant tests and documentation are added or updated, or noted as not applicable.
 - [ ] Verification results are included above.
 - [ ] No credentials, private account data, or real reset redemptions are included.

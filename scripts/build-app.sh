@@ -15,11 +15,11 @@ if swift build --help 2>/dev/null | grep -- '-debug-info-format' >/dev/null; the
 fi
 swift build "${build_args[@]}"
 bin="$(swift build --disable-sandbox -c release --show-bin-path)/CodexQuota"
-bundle="$PWD/.build/Codex Quota.app"
+bundle="$PWD/.build/Codex Gauge.app"
 if [[ "${1:-}" == "--check-archive" ]]; then
     stage=$(mktemp -d "$PWD/.build/quota-archive.XXXXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
-    bundle="$stage/Codex Quota.app"
+    bundle="$stage/Codex Gauge.app"
 fi
 # Do not sign stale resources or follow links from a previous local build.
 check_layout() {
@@ -48,8 +48,8 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>CodexQuota</string>
     <key>CFBundleIdentifier</key><string>com.sinanbolel.codexquota</string>
-    <key>CFBundleName</key><string>Codex Quota</string>
-    <key>CFBundleDisplayName</key><string>Codex Quota</string>
+    <key>CFBundleName</key><string>Codex Gauge</string>
+    <key>CFBundleDisplayName</key><string>Codex Gauge</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
@@ -66,7 +66,7 @@ if [[ "${1:-}" == "--check-archive" ]]; then
     ditto -c -k --sequesterRsrc --keepParent "$bundle" "$stage/app.zip"
     (cd "$stage" && shasum -a 256 app.zip > app.zip.sha256 && shasum -a 256 -c app.zip.sha256)
     ditto -x -k "$stage/app.zip" "$stage/extracted"
-    extracted="$stage/extracted/Codex Quota.app"
+    extracted="$stage/extracted/Codex Gauge.app"
     check_layout "$extracted"
     diff -qr "$bundle" "$extracted"
     codesign --verify --strict --verbose=1 "$extracted"
@@ -75,12 +75,14 @@ if [[ "${1:-}" == "--check-archive" ]]; then
 fi
 printf 'Built: %s\n' "$bundle"
 if [[ "${1:-}" == "--install" ]]; then
-    target="$HOME/Applications/Codex Quota.app"
+    target="$HOME/Applications/Codex Gauge.app"
     mkdir -p "$HOME/Applications"
-    if [[ -e "$target" ]]; then
-        echo "App already exists. Quit it and replace it manually with the new bundle: $bundle" >&2
-        exit 1
-    fi
+    for existing in "$target" "$HOME/Applications/Codex Quota.app" "/Applications/Codex Gauge.app" "/Applications/Codex Quota.app"; do
+        if [[ -e "$existing" || -L "$existing" ]]; then
+            echo "An existing app bundle was found. Quit it and move it out of Applications before installing: $existing" >&2
+            exit 1
+        fi
+    done
     ditto "$bundle" "$target"
     codesign --verify --strict "$target"
     printf 'Installed: %s\n' "$target"

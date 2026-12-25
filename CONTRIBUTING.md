@@ -1,6 +1,6 @@
-# Contributing to Codex Quota
+# Contributing to Codex Gauge
 
-Thank you for your interest in contributing to Codex Quota! Contributions to its reliability, security, accessibility, documentation, and small native UI are welcome.
+Thank you for your interest in contributing to Codex Gauge! Contributions to its reliability, security, accessibility, documentation, and small native UI are welcome.
 
 ## Code of Conduct
 
@@ -8,7 +8,7 @@ Everyone who participates in this project is expected to follow the [Code of Con
 
 ## Issues
 
-Before opening an [issue](https://github.com/sbolel/codex-quota-status/issues), check whether it has already been reported. Use a clear, concise title, follow any available issue template, and include the affected version or commit.
+Before opening an [issue](https://github.com/sbolel/codex-gauge/issues), check whether it has already been reported. Use a clear, concise title, follow any available issue template, and include the affected version or commit.
 
 ### Bug Reports
 
@@ -38,10 +38,10 @@ make lint
 make build
 ```
 
-The build script produces `.build/Codex Quota.app`, an ad-hoc-signed local bundle. To try it without replacing another installation:
+The build script produces `.build/Codex Gauge.app`, an ad-hoc-signed local bundle. To try it without replacing another installation:
 
 ```sh
-open ".build/Codex Quota.app"
+open ".build/Codex Gauge.app"
 ```
 
 See the [README](README.md) for installation and the optional read-only `--check` command. Do not install over a running app. Local debugging should not involve spending a real reset credit.
@@ -82,4 +82,4 @@ Keep instructions accurate, concise, accessible, and consistent with the actual 
 
 ## Community
 
-Use [GitHub Issues](https://github.com/sbolel/codex-quota-status/issues) for public questions, feedback, bugs, and feature requests. Respect other contributors, offer constructive feedback, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Thank you for helping maintain a useful and trustworthy project.
+Use [GitHub Issues](https://github.com/sbolel/codex-gauge/issues) for public questions, feedback, bugs, and feature requests. Respect other contributors, offer constructive feedback, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Thank you for helping maintain a useful and trustworthy project.

@@ -4,7 +4,7 @@ labels: [question]
 body:
   - type: markdown
     attributes:
-      value: Check the [README](https://github.com/sbolel/codex-quota-status#readme) and existing issues first. Please avoid sharing private account information.
+      value: Check the [README](https://github.com/sbolel/codex-gauge#readme) and existing issues first. Please avoid sharing private account information.
   - type: textarea
     id: question
     attributes:

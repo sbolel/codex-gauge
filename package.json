@@ -1,5 +1,5 @@
 {
-  "name": "codex-quota-statusbar",
+  "name": "codex-gauge",
   "version": "0.0.0-semantic-release",
   "private": true,
   "description": "Development-only semantic-release tooling for the native macOS app",

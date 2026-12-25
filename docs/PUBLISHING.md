@@ -6,7 +6,7 @@ Making a repository public exposes more than its current working tree. Review th
 
 - Run `make tools` to install the locked development and security tools, then `make install-hooks` to enable the repository-local staged secret scan and Conventional Commit message validator. The installer refuses to replace an existing hook configuration. Contributors must opt in in their own clones; local hooks are bypassable, so CI scanning is still required.
 - Keep `.env`, credential files, signing material, and other private local files untracked. Commit only placeholder-only example files. `.gitignore` is not a substitute for scanning already-tracked files.
-- Use environment variables or an appropriate secret manager for credentials. For GitHub Actions, use scoped repository or environment secrets only where actually needed; prefer GitHub's short-lived, least-privilege token. Never put secrets or raw signed-in Codex account responses in source, test fixtures, documentation, build arguments, logs, PRs, or release artifacts. Codex Quota itself does not require separate application credentials.
+- Use environment variables or an appropriate secret manager for credentials. For GitHub Actions, use scoped repository or environment secrets only where actually needed; prefer GitHub's short-lived, least-privilege token. Never put secrets or raw signed-in Codex account responses in source, test fixtures, documentation, build arguments, logs, PRs, or release artifacts. Codex Gauge itself does not require separate application credentials.
 - Do not allowlist findings merely to get a green scan. Investigate potential matches privately.
 
 ## Audit the repository and its history

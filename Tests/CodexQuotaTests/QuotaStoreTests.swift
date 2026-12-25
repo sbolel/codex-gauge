@@ -742,7 +742,7 @@ final class QuotaStoreTests: XCTestCase {
             let pending = try XCTUnwrap(sut.requestDisableAuthentication())
             let attempt = try XCTUnwrap(auth.attempts.last)
             await attempt.waitUntilStarted()
-            XCTAssertEqual(attempt.reason, "Turn off device authentication for Codex Quota reset credits.")
+            XCTAssertEqual(attempt.reason, "Turn off device authentication for Codex Gauge reset credits.")
             XCTAssertNil(sut.requestDisableAuthentication())
             XCTAssertNil(sut.requestReset(credit))
             XCTAssertNil(sut.confirmAccessibleReset())

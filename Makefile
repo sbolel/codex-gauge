@@ -11,7 +11,7 @@ GRYPE ?= grype
 TRIVY ?= trivy
 GITLEAKS ?= gitleaks
 TRUFFLEHOG ?= trufflehog
-AUDIT_REPO ?= sbolel/codex-quota-status
+AUDIT_REPO ?= sbolel/codex-gauge
 SWIFT_FLAGS ?= --disable-sandbox
 # Coverage floor can be increased as tests are added.
 COVERAGE_MIN ?= 90
