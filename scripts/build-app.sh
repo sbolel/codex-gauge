@@ -1,0 +1,87 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version="${RELEASE_VERSION:-$(cat VERSION)}"
+# Only stable SemVer is supported by the macOS bundle/release workflow.
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo "Invalid stable release version; expected MAJOR.MINOR.PATCH" >&2
+    exit 1
+fi
+# SwiftPM versions with the new debug-info option can avoid an unnecessary dSYM.
+# Older toolchains (including some hosted macOS runners) build with their defaults.
+build_args=(--disable-sandbox -c release)
+if swift build --help 2>/dev/null | grep -- '-debug-info-format' >/dev/null; then
+    build_args+=(-debug-info-format none)
+fi
+swift build "${build_args[@]}"
+bin="$(swift build --disable-sandbox -c release --show-bin-path)/CodexQuota"
+bundle="$PWD/.build/Codex Quota.app"
+if [[ "${1:-}" == "--check-archive" ]]; then
+    stage=$(mktemp -d "$PWD/.build/quota-archive.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    bundle="$stage/Codex Quota.app"
+fi
+# Do not sign stale resources or follow links from a previous local build.
+check_layout() {
+    /usr/bin/python3 -I - "$1" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+directories = {"Contents", "Contents/MacOS", "Contents/_CodeSignature"}
+files = {"Contents/Info.plist", "Contents/MacOS/CodexQuota", "Contents/_CodeSignature/CodeResources"}
+if root.is_symlink() or (root.exists() and not root.is_dir()):
+    sys.exit("Unsafe bundle path")
+for entry in root.rglob("*"):
+    name = entry.relative_to(root).as_posix()
+    if entry.is_symlink() or not ((name in files and entry.is_file() and entry.stat().st_nlink == 1)
+                                  or (name in directories and entry.is_dir())):
+        sys.exit("Unexpected entry in app bundle. Review the local build directory before rebuilding.")
+PY
+}
+check_layout "$bundle"
+mkdir -p "$bundle/Contents/MacOS"
+install -m 755 "$bin" "$bundle/Contents/MacOS/CodexQuota"
+cat > "$bundle/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>CodexQuota</string>
+    <key>CFBundleIdentifier</key><string>com.sinanbolel.codexquota</string>
+    <key>CFBundleName</key><string>Codex Quota</string>
+    <key>CFBundleDisplayName</key><string>Codex Quota</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$bundle/Contents/Info.plist"
+codesign --force --sign - "$bundle"
+check_layout "$bundle"
+codesign --verify --strict --verbose=1 "$bundle"
+if [[ "${1:-}" == "--check-archive" ]]; then
+    ditto -c -k --sequesterRsrc --keepParent "$bundle" "$stage/app.zip"
+    (cd "$stage" && shasum -a 256 app.zip > app.zip.sha256 && shasum -a 256 -c app.zip.sha256)
+    ditto -x -k "$stage/app.zip" "$stage/extracted"
+    extracted="$stage/extracted/Codex Quota.app"
+    check_layout "$extracted"
+    diff -qr "$bundle" "$extracted"
+    codesign --verify --strict --verbose=1 "$extracted"
+    echo "Verified local ad-hoc bundle, ZIP checksum and extracted contents."
+    exit 0
+fi
+printf 'Built: %s\n' "$bundle"
+if [[ "${1:-}" == "--install" ]]; then
+    target="$HOME/Applications/Codex Quota.app"
+    mkdir -p "$HOME/Applications"
+    if [[ -e "$target" ]]; then
+        echo "App already exists. Quit it and replace it manually with the new bundle: $bundle" >&2
+        exit 1
+    fi
+    ditto "$bundle" "$target"
+    codesign --verify --strict "$target"
+    printf 'Installed: %s\n' "$target"
+fi

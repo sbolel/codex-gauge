@@ -1,0 +1,49 @@
+#!/bin/sh
+# Repository-local staged secret scan. Do not install tools or access remote
+# services during a commit. Keep the version in sync with mise.toml.
+set -eu
+
+required_version=8.30.1
+export MISE_AUTO_INSTALL=0
+unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+
+scanner=
+if command -v mise >/dev/null 2>&1; then
+    scanner=$(mise which gitleaks 2>/dev/null) || scanner=
+fi
+if [ -z "$scanner" ]; then
+    scanner=$(command -v gitleaks 2>/dev/null) || scanner=
+fi
+
+if [ -z "$scanner" ] || ! actual_version=$("$scanner" version 2>/dev/null) ||
+    [ "$actual_version" != "$required_version" ]; then
+    printf '%s\n' "Commit blocked: Gitleaks $required_version is required. Run make tools." >&2
+    exit 1
+fi
+
+# Use the pinned scanner's default rules, never repository-controlled exceptions.
+# A private temporary directory keeps this independent of the checkout and index.
+umask 077
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/quota-hook.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' 0
+trap 'exit 1' HUP INT TERM
+printf '%s\n' '[extend]' 'useDefault = true' > "$scratch/config.toml"
+: > "$scratch/.gitleaksignore"
+
+# Gitleaks loads the target directory's ignore file even when an explicit
+# empty file is specified. Run outside the checkout while pointing Git at the
+# original repository and index (including a custom index used by git commit).
+GIT_DIR=$(git rev-parse --absolute-git-dir)
+GIT_WORK_TREE=$(git rev-parse --show-toplevel)
+GIT_INDEX_FILE=$(git rev-parse --path-format=absolute --git-path index)
+export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+case "$scanner" in
+    /*) ;;
+    *) scanner="$(cd "$(dirname "$scanner")" && pwd)/$(basename "$scanner")" ;;
+esac
+cd "$scratch"
+
+# Use Git's index, not the working tree, and redact findings completely.
+"$scanner" git --pre-commit --staged --no-banner --no-color --redact=100 \
+    --ignore-gitleaks-allow --config "$scratch/config.toml" \
+    --gitleaks-ignore-path "$scratch/.gitleaksignore" .

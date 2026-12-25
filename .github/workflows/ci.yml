@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conventional-commits:
+    name: Conventional Commits
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check new PR commits and squash title
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 scripts/ci/check_commits.py range "$BASE" "$HEAD"
+          printf '%s\n' "$TITLE" | python3 scripts/ci/check_commits.py title
+      - name: Check commits added to main
+        if: github.event_name == 'push'
+        env:
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: python3 scripts/ci/check_commits.py range "$BASE" "$HEAD"
+
+  swift:
+    name: Swift lint, test, coverage and build
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: swift --version
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.15'
+          cache: false
+          install_args: swiftformat
+      - name: Lint Swift
+        run: make lint-source
+      - name: Tests and line coverage
+        run: make coverage
+      - name: Build signed local bundle
+        run: make build
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-coverage
+          path: .build/coverage/source-coverage.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  quality:
+    name: Markdown, workflow lint and policy tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.15'
+          cache: false
+          install_args: node markdownlint-cli2 actionlint
+      - name: Markdown and workflow lint
+        run: make -k lint-docs lint-workflows
+      - name: Policy regression tests
+        run: make policy-test
+      - name: Locked semantic-release regression tests
+        run: |
+          make release-tools
+          make release-test
+
+  security:
+    name: Grype, Trivy, npm audit, Gitleaks and TruffleHog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.15'
+          cache: false
+          install_args: node grype trivy gitleaks trufflehog
+      - name: Source, dependency, configuration and history scans
+        run: make -k security

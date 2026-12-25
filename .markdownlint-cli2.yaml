@@ -1,0 +1,15 @@
+config:
+  default: true
+  MD013: false # Keep URLs and prose intact.
+  MD041: false # GitHub templates intentionally start with section headings.
+  MD024:
+    siblings_only: true
+  MD033:
+    allowed_elements: [br, details, summary]
+globs:
+  - "*.md"
+  - "docs/**/*.md"
+  - ".github/**/*.md"
+ignores:
+  - ".build/**"
+  - "node_modules/**"

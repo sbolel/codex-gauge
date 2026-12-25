@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a reproducible problem with Codex Quota.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a suspected security vulnerability, use the [security policy](https://github.com/sbolel/codex-quota-status/security/policy) instead. Do not include raw account responses, credentials, account IDs, or reset-credit IDs.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Include the actual behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Codex Quota...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Codex Quota version or commit
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: input
+    id: codex-version
+    attributes:
+      label: Codex CLI version
+      description: Output of `codex --version`, if relevant.
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Optional sanitized screenshots, errors, or notes. Never consume a real reset credit to reproduce a bug.

@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { analyzeCommits } from "@semantic-release/commit-analyzer";
+import { generateNotes } from "@semantic-release/release-notes-generator";
+import semver from "semver";
+import manifest from "../package.json" with { type: "json" };
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const config = manifest.release;
+if (manifest.private !== true || config?.branches?.length !== 1 ||
+    config.branches[0] !== "main" || config.tagFormat !== "v${version}" ||
+    config.preset !== "conventionalcommits" ||
+    config.plugins?.length !== 2 ||
+    config.plugins[0][0] !== "@semantic-release/commit-analyzer" ||
+    config.plugins[1][0] !== "@semantic-release/release-notes-generator") {
+  throw new Error("Unsupported release configuration; expected the read-only planner plugins.");
+}
+const env = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_TERMINAL_PROMPT: "0",
+};
+const git = (cwd, ...args) => execFileSync("git", ["--no-pager", "--no-replace-objects", ...args], {
+  cwd, env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024,
+  stdio: ["ignore", "pipe", "inherit"],
+});
+
+export function stableVersion(value) {
+  return typeof value === "string" &&
+    semver.valid(value) === value && semver.prerelease(value) === null &&
+    !value.includes("+");
+}
+
+// Use the official semantic-release analyzer and release-notes generator rather
+// than its full runner, which unconditionally installs unused publishing deps.
+// Only read-only Git commands are permitted here; no remote or credentials.
+export async function planRelease(source = root) {
+  const main = git(source, "rev-parse", "--verify", "refs/heads/main^{commit}").trim();
+  const versions = git(source, "tag", "--merged", main, "--list", "v*")
+    .split("\n")
+    .filter((tag) => tag.startsWith("v") && stableVersion(tag.slice(1)))
+    .map((tag) => tag.slice(1));
+  const previous = semver.rsort(versions)[0];
+  const lastRelease = previous
+    ? {
+        version: previous,
+        gitTag: `v${previous}`,
+        gitHead: git(source, "rev-parse", "--verify", `refs/tags/v${previous}^{commit}`).trim(),
+      }
+    : {};
+  const range = previous ? `${lastRelease.gitHead}..${main}` : main;
+  // Git's NUL-separated format preserves multiline commit bodies without shell parsing.
+  const records = git(source, "log", "-z", "--format=%H%x00%B", range).split("\0");
+  records.pop(); // trailing record separator
+  if (records.length % 2 !== 0) throw new Error("Malformed commit records");
+  const commits = [];
+  for (let index = 0; index < records.length; index += 2) {
+    if (!/^[0-9a-f]{40}$/.test(records[index])) throw new Error("Malformed commit SHA");
+    commits.push({ hash: records[index], message: records[index + 1] });
+  }
+  // The analyzer normally logs whole commit bodies. Keep them out of logs.
+  const context = { commits, cwd: root, logger: { log() {} } };
+  const type = await analyzeCommits(config.plugins[0][1], context);
+  if (!type) return null;
+  const version = previous ? semver.inc(previous, type) : "1.0.0";
+  if (!stableVersion(version)) throw new Error("Unsupported release version");
+  const notes = await generateNotes(config.plugins[1][1], {
+    ...context,
+    lastRelease,
+    nextRelease: { version, gitTag: `v${version}`, gitHead: main },
+    // Metadata for formatting notes only; the plugin makes no API calls.
+    options: { repositoryUrl: "https://github.com/sbolel/codex-quota-status.git" },
+  });
+  return { version, notes };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const plan = await planRelease();
+    if (plan) {
+      console.log(`Proposed next release: v${plan.version}\nNo tag or release was created.`);
+      console.log("\nRelease notes (review for sensitive information before sharing):");
+      console.log(plan.notes);
+    } else {
+      console.log("No new release is required. No tag or release was created.");
+    }
+  } catch {
+    console.error("Unable to calculate a release plan; verify the locked tools, local main and tags.");
+    process.exitCode = 1;
+  }
+}

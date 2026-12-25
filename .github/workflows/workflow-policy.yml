@@ -1,0 +1,87 @@
+name: Workflow Policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  enforce:
+    name: Immutable action pins and 24-hour release cooldown
+    if: >-
+      (github.event_name == 'pull_request_target' && github.base_ref == 'main' &&
+      github.event.pull_request.base.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request_target' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      # The checker is always taken from the trusted base revision, NEVER the PR.
+      - name: Check out trusted policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: Materialize proposed policy files as data only
+        if: github.event_name == 'pull_request_target'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          ruby trusted/scripts/ci/materialize_policy_inputs.rb \
+            --repo "$HEAD_REPOSITORY" --sha "$HEAD_SHA" \
+            --fallback-repo "$BASE_REPOSITORY" --output candidate
+      - name: Test trusted checker
+        run: |
+          ruby trusted/scripts/ci/tests/test_workflow_policy.rb
+          ruby trusted/scripts/ci/tests/test_policy_inputs.rb
+      - name: Verify exact release commits and release age
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CANDIDATE_ROOT: ${{ github.event_name == 'pull_request_target' && 'candidate' || 'trusted' }}
+        run: ruby trusted/scripts/ci/workflow_policy.rb --root "$CANDIDATE_ROOT"
+
+  # pull_request_target runs on the base revision. Publish the verified result
+  # on the PR's actual head SHA so a branch ruleset can require this status.
+  # This job has no checkout or candidate code and only status-write permission.
+  publish-pr-status:
+    name: Publish trusted policy status
+    needs: enforce
+    if: >-
+      always() && github.event_name == 'pull_request_target' && github.base_ref == 'main' &&
+      github.event.pull_request.base.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      statuses: write
+    steps:
+      - name: Set result on the exact PR revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          POLICY_RESULT: ${{ needs.enforce.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$POLICY_RESULT" == success ]]; then
+            state=success
+            description='All external refs pinned and releases aged at least 24h'
+          else
+            state=failure
+            description='Workflow pin or release cooldown verification did not pass'
+          fi
+          gh api --method POST "repos/$BASE_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state="$state" \
+            -f context='workflow-policy/immutable-pins' \
+            -f description="$description" \
+            -f target_url="$RUN_URL" --silent

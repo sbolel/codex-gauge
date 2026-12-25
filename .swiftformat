@@ -1,0 +1,7 @@
+# Formatting only: opt in to whitespace and layout rules, not semantic rewrites.
+--min-version 0.64.5
+--swift-version 5.10
+--indent 4
+--max-width 120
+--linebreaks lf
+--rules blankLineAfterImports,blankLinesAroundMark,blankLinesBetweenScopes,consecutiveBlankLines,indent,linebreakAtEndOfFile,trailingSpace,wrapArguments,wrapCaseBodies,wrapFunctionBodies,wrapGuardStatementBodies,wrapIfStatementBodies,wrapLoopBodies,wrapPropertyBodies

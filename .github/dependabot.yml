@@ -1,0 +1,92 @@
+version: 2
+
+# Version updates are batched by ecosystem and risk. Security updates can
+# arrive immediately; the independent workflow policy still enforces >=24h
+# for every GitHub Actions release, including emergency security patches.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 3
+    # GitHub Actions supports a single cooldown, not per-SemVer delays.
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    assignees:
+      - sbolel
+    groups:
+      # Group low-risk GitHub-owned action bumps; keep third-party actions
+      # and major version changes independently reviewable.
+      github-actions-compatible:
+        applies-to: version-updates
+        patterns:
+          - "actions/*"
+        update-types:
+          - minor
+          - patch
+
+  # The Swift app currently has no external packages. Keep this entry so
+  # any future SwiftPM dependencies are monitored as soon as they land.
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+      semver-minor-days: 3
+      semver-patch-days: 1
+    commit-message:
+      prefix: "fix(deps)"
+    assignees:
+      - sbolel
+    groups:
+      swift-compatible:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # npm is for release tooling only, not the shipped Swift application.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "09:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+      semver-minor-days: 3
+      semver-patch-days: 1
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    assignees:
+      - sbolel
+    groups:
+      release-tooling-compatible:
+        applies-to: version-updates
+        dependency-type: development
+        patterns:
+          - "semantic-release"
+          - "@semantic-release/*"
+          - "conventional-changelog-*"
+          - "conventional-commits-*"
+          - "semver"
+        update-types:
+          - minor
+          - patch

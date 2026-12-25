@@ -1,0 +1,17 @@
+# Global owner for all repository files.
+* @sbolel
+
+# Review changes to the build and security boundary explicitly.
+/.github/workflows/ @sbolel
+/.github/actions/ @sbolel
+/.github/actions-lock.json @sbolel
+/.github/dependabot.yml @sbolel
+/.github/CODEOWNERS @sbolel
+/scripts/ci/ @sbolel
+/scripts/build-app.sh @sbolel
+/Makefile @sbolel
+/mise.toml @sbolel
+/.mise/locks/ @sbolel
+/mise.lock @sbolel
+/.swiftformat @sbolel
+/.markdownlint-cli2.yaml @sbolel

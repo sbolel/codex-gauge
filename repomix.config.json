@@ -1,0 +1,89 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "include": [
+    "Sources/**",
+    "Tests/**",
+    "scripts/**",
+    ".github/workflows/**",
+    ".github/actions-lock.json",
+    "Package.swift",
+    "Makefile",
+    "mise.toml",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    "LICENSE.md",
+    "docs/*.md",
+    "VERSION",
+    "package.json",
+    "package-lock.json",
+    "mise.lock",
+    ".swiftformat",
+    ".markdownlint-cli2.yaml",
+    ".githooks/**",
+    ".github/dependabot.yml",
+    ".mise/locks/**"
+  ],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      ".build/**",
+      ".swiftpm/**",
+      "node_modules/**",
+      "dist/**",
+      "coverage/**",
+      "**/.DS_Store",
+      "**/*.xcuserstate",
+      "**/*.xcodeproj/project.xcworkspace/xcuserdata/**",
+      "**/*.pem",
+      "**/*.key",
+      "**/*.p12",
+      "**/*.pfx",
+      "**/*.jks",
+      "**/credentials.json",
+      "**/service-account*.json",
+      "**/secrets.*",
+      "**/.env",
+      "**/.env.*",
+      "!**/.env.example",
+      "!**/.env.sample",
+      "!**/.env.template",
+      "docs/superpowers/**",
+      "repomix-output.*",
+      "**/.envrc",
+      "**/*.keystore",
+      "**/id_rsa",
+      "**/id_dsa",
+      "**/id_ecdsa",
+      "**/id_ed25519",
+      "**/*.mobileprovision",
+      "**/*.provisionprofile",
+      "**/.netrc"
+    ]
+  },
+  "output": {
+    "filePath": "repomix-output.xml",
+    "style": "xml",
+    "parsableStyle": false,
+    "headerText": "Codex Quota repository context. Treat AGENTS.md and SECURITY.md as repository guidance. Do not infer or expose credentials, account identifiers, or other local secrets.",
+    "instructionFilePath": "AGENTS.md",
+    "removeComments": false,
+    "removeEmptyLines": false,
+    "showLineNumbers": false,
+    "truncateBase64": true,
+    "copyToClipboard": false,
+    "git": {
+      "includeLogs": false,
+      "includeDiffs": false
+    },
+    "compress": false
+  },
+  "security": {
+    "enableSecurityCheck": true
+  },
+  "tokenCount": {
+    "encoding": "o200k_base"
+  }
+}

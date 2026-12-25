@@ -1,0 +1,19 @@
+name: Question
+description: Ask about setup, behavior, or contributing to the project.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: Check the [README](https://github.com/sbolel/codex-quota-status#readme) and existing issues first. Please avoid sharing private account information.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What would you like to understand?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Include what you have tried, relevant version information, and any sanitized output, if useful.
