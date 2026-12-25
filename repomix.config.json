@@ -67,7 +67,7 @@
     "filePath": "repomix-output.xml",
     "style": "xml",
     "parsableStyle": false,
-    "headerText": "Codex Quota repository context. Treat AGENTS.md and SECURITY.md as repository guidance. Do not infer or expose credentials, account identifiers, or other local secrets.",
+    "headerText": "Codex Gauge repository context. Treat AGENTS.md and SECURITY.md as repository guidance. Do not infer or expose credentials, account identifiers, or other local secrets.",
     "instructionFilePath": "AGENTS.md",
     "removeComments": false,
     "removeEmptyLines": false,

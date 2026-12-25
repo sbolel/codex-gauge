@@ -2,7 +2,7 @@
 
 ## Scope and Project Layout
 
-Codex Quota is a small native macOS menu bar app. It is a Swift package, targets macOS 14+, and uses SwiftUI for the popover and AppKit for the compact status item. Avoid adding dependencies unless they solve a concrete problem.
+Codex Gauge is a small native macOS menu bar app. It is a Swift package, targets macOS 14+, and uses SwiftUI for the popover and AppKit for the compact status item. Avoid adding dependencies unless they solve a concrete problem.
 
 - `Sources/QuotaCore/`: account quota and reset-credit models, presentation calculations, and bounded JSON-RPC subprocess transport.
 - `Sources/CodexQuota/`: the native status item, SwiftUI menu, observable model, and read-only command-line diagnostic.
@@ -16,7 +16,7 @@ Read [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.m
 ## Development and Verification
 
 - Run `make test` from the package root. Run `make release-test` for release-tooling changes and `make release-plan` to calculate the next stable version without publishing. Add or update XCTest coverage for every behavior change, including relevant error paths. Run `make coverage` and keep core/state-management line coverage at least 90%; report native UI/startup coverage separately.
-- Use `make format` for whitespace-only SwiftFormat layout, then run `make check` for source/Markdown/workflow lint, policy regression tests, coverage, and the app build. `make tools` installs locked development tools with mise. `make build` produces `.build/Codex Quota.app`.
+- Use `make format` for whitespace-only SwiftFormat layout, then run `make check` for source/Markdown/workflow lint, policy regression tests, coverage, and the app build. `make tools` installs locked development tools with mise. `make build` produces `.build/Codex Gauge.app`.
 - Do not require a real signed-in account for unit tests. Mock account responses and the app-server connection; do not make real reset purchases or redemptions in any automated check.
 - A live `--check` invocation is strictly read-only and may be used only when appropriate to verify account reading. Never print raw JSON-RPC responses or credentials.
 - Run `make -k security` for Grype, Trivy, npm audit, Gitleaks and offline TruffleHog scans; never suppress findings merely to get a green check. Use `make policy` for workflow changes. Pin external actions to full commit SHAs with exact release-tag lock entries; upstream releases must be at least 24 hours old. Never execute candidate PR code in the `pull_request_target` policy workflow. Keep the registered local staged secret hook enabled; never bypass a failing scanner. Follow [docs/PUBLISHING.md](docs/PUBLISHING.md) before public visibility or releases.

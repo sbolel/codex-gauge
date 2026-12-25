@@ -38,7 +38,7 @@ struct ResetSettingsLayer: View {
                 ResetAuthenticationStatus(model: model)
             }
             ResetFeedback(model: model)
-            Text("This setting applies to Codex Quota. ChatGPT and the Codex CLI use their own sign-in.")
+            Text("This setting applies to Codex Gauge. ChatGPT and the Codex CLI use their own sign-in.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)

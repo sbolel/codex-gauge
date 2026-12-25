@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability privately
-    url: https://github.com/sbolel/codex-quota-status/security/policy
+    url: https://github.com/sbolel/codex-gauge/security/policy
     about: Follow the private reporting instructions in our security policy. Do not open a public issue for a vulnerability.

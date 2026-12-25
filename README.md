@@ -1,12 +1,12 @@
-# Codex Quota
+# Codex Gauge
 
-A lightweight native macOS menu bar app for remaining Codex subscription quota. The compact status bar shows a tiny gauge and the *lowest reported remaining percentage* as a number without a percent sign across the Codex quota windows; the popover shows each window, the regular reset time, available reset credits and their expiration dates, current plan, and freshness. `?` indicates the last known value is stale; `!` indicates included usage is blocked even if a window shows capacity.
+A minimal, native macOS menu bar app for monitoring Codex subscription quota and intentionally redeeming available reset credits. The compact status bar shows a tiny gauge and the *lowest reported remaining percentage* as a number without a percent sign across the Codex quota windows; the popover shows each window, the regular reset time, available reset credits and their expiration dates, current plan, and freshness. `?` indicates the last known value is stale; `!` indicates included usage is blocked even if a window shows capacity.
 
-> Codex Quota is designed for a single trusted macOS login. Anyone using your unlocked session can start a reset request. Use separate logins on shared Macs and lock your screen when you step away.
+> Codex Gauge is designed for a single trusted macOS login. Anyone using your unlocked session can start a reset request. Use separate logins on shared Macs and lock your screen when you step away.
 
 <!-- markdownlint-disable MD033 -->
 <p align="center">
-  <img src="docs/images/codex-quota-preview.png" width="480" alt="Codex Quota macOS menu bar preview showing 64 percent weekly quota remaining, reset time, an available reset credit and the refresh controls.">
+  <img src="docs/images/codex-gauge-preview.png" width="480" alt="Codex Gauge macOS menu bar preview showing 64 percent weekly quota remaining, reset time, an available reset credit and the refresh controls.">
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -19,22 +19,24 @@ Requirements: macOS 14+, Swift 5.10+, a signed-in Codex CLI (Homebrew `/opt/home
 ```sh
 make test
 ./scripts/build-app.sh --install
-open "$HOME/Applications/Codex Quota.app"
+open "$HOME/Applications/Codex Gauge.app"
 ```
 
-For later rebuilds, run `./scripts/build-app.sh`, quit the running app, then replace the installed app with `.build/Codex Quota.app` in Finder. The script intentionally never overwrites an existing installation.
+For later rebuilds, run `./scripts/build-app.sh`, quit the running app, then replace the installed app with `.build/Codex Gauge.app` in Finder. The script intentionally never overwrites an existing installation.
+
+If upgrading from the former Codex Quota app, quit it and move the old bundle out of your Applications folder before installing Codex Gauge. The bundle identifier is unchanged, so the saved reset-authentication preference carries over. Do not run both copies at once.
 
 Read-only terminal verification (no GUI):
 
 ```sh
-"$HOME/Applications/Codex Quota.app/Contents/MacOS/CodexQuota" --check
+"$HOME/Applications/Codex Gauge.app/Contents/MacOS/CodexQuota" --check
 ```
 
 ## Use a reset credit
 
 Check the credit name, position and expiration for the signed-in Codex account, then choose **Use…** or **Retry…** beside it. Press Return when that button is focused. Using a credit is irreversible.
 
-**Reset authentication is on by default.** macOS asks for device-owner approval each time. The app requests a fresh check with Touch ID reuse disabled. macOS may offer Touch ID, your login password or Apple Watch. Apple Watch behavior in Codex Quota still needs manual verification. If you cancel or macOS cannot authenticate you, the app leaves the credit untouched and quota stays readable. [Apple's device-owner authentication documentation](https://developer.apple.com/documentation/LocalAuthentication/LAPolicy/deviceOwnerAuthentication)
+**Reset authentication is on by default.** macOS asks for device-owner approval each time. The app requests a fresh check with Touch ID reuse disabled. macOS may offer Touch ID, your login password or Apple Watch. Apple Watch behavior in Codex Gauge still needs manual verification. If you cancel or macOS cannot authenticate you, the app leaves the credit untouched and quota stays readable. [Apple's device-owner authentication documentation](https://developer.apple.com/documentation/LocalAuthentication/LAPolicy/deviceOwnerAuthentication)
 
 Open **Settings** with the gear in the popover. **Turn Off…** requires its own macOS approval. **Turn On** takes effect immediately. With authentication off, choose the credit and hold the reset control for 1.5 seconds with the pointer or with Space while it has focus. Releasing early or leaving the selection cancels the hold. **Review keyboard or VoiceOver confirmation** offers a separate review and confirmation step without a hold. Escape dismisses Settings or cancels a pending selection first; otherwise, it closes the popover.
 
@@ -44,7 +46,7 @@ If the response is lost, check **Usage & billing** before taking further action.
 
 Quitting discards the retry keys and identities. After a restart, read your quota and verify any unresolved operation in **Usage & billing** before using a credit again. Refresh and `--check` are read-only.
 
-The app saves only the authentication preference. This control applies to Codex Quota. Someone with access to your login can change local preferences directly or use your signed-in ChatGPT app or Codex CLI independently.
+The app saves only the authentication preference. This control applies to Codex Gauge. Someone with access to your login can change local preferences directly or use your signed-in ChatGPT app or Codex CLI independently.
 
 ## How it works
 

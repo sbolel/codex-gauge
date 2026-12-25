@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a reproducible problem with Codex Quota.
+description: Report a reproducible problem with Codex Gauge.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        For a suspected security vulnerability, use the [security policy](https://github.com/sbolel/codex-quota-status/security/policy) instead. Do not include raw account responses, credentials, account IDs, or reset-credit IDs.
+        For a suspected security vulnerability, use the [security policy](https://github.com/sbolel/codex-gauge/security/policy) instead. Do not include raw account responses, credentials, account IDs, or reset-credit IDs.
   - type: textarea
     id: behavior
     attributes:
@@ -18,14 +18,14 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Open Codex Quota...
+        1. Open Codex Gauge...
         2. ...
     validations:
       required: true
   - type: input
     id: app-version
     attributes:
-      label: Codex Quota version or commit
+      label: Codex Gauge version or commit
     validations:
       required: true
   - type: input

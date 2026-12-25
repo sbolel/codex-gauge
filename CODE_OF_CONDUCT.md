@@ -2,7 +2,7 @@
 
 ## My Pledge
 
-I, as the project owner and contributor, pledge to make participation in Codex Quota and its community a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, color, religion, or sexual identity and orientation.
+I, as the project owner and contributor, pledge to make participation in Codex Gauge and its community a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, color, religion, or sexual identity and orientation.
 
 I will act and interact in ways that contribute to an open, welcoming, diverse, inclusive, and healthy environment.
 
@@ -14,7 +14,7 @@ Examples of behavior that contribute to a positive environment include:
 - Respecting differing opinions, viewpoints, and experiences
 - Giving and gracefully accepting constructive feedback
 - Taking responsibility and apologizing when I make mistakes, and learning from them
-- Focusing on what is best not just for myself, but for the Codex Quota community
+- Focusing on what is best not just for myself, but for the Codex Gauge community
 
 Examples of unacceptable behavior include:
 
@@ -32,7 +32,7 @@ I have the right and responsibility to remove, edit, or reject comments, commits
 
 ## Scope
 
-This Code of Conduct applies wherever I host or represent Codex Quota, both in community spaces (e.g., GitHub repositories, discussion threads) and in any public settings where I represent the project (e.g., social media, conferences, meetups).
+This Code of Conduct applies wherever I host or represent Codex Gauge, both in community spaces (e.g., GitHub repositories, discussion threads) and in any public settings where I represent the project (e.g., social media, conferences, meetups).
 
 ## Reporting and Enforcement
 
@@ -64,7 +64,7 @@ When determining consequences for any action I deem in violation of this Code of
 
 **Behavior Impact**: A pattern of violations, including sustained inappropriate behavior, targeted harassment of an individual, or aggression toward or disparagement of groups.
 
-**Consequence**: A permanent ban from all public interactions within the Codex Quota community.
+**Consequence**: A permanent ban from all public interactions within the Codex Gauge community.
 
 ## Attribution
 

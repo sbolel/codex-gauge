@@ -72,7 +72,7 @@ export async function planRelease(source = root) {
     lastRelease,
     nextRelease: { version, gitTag: `v${version}`, gitHead: main },
     // Metadata for formatting notes only; the plugin makes no API calls.
-    options: { repositoryUrl: "https://github.com/sbolel/codex-quota-status.git" },
+    options: { repositoryUrl: "https://github.com/sbolel/codex-gauge.git" },
   });
   return { version, notes };
 }

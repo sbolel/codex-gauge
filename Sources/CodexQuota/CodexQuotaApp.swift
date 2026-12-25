@@ -120,8 +120,8 @@ private final class CompactStatusController: NSObject, NSApplicationDelegate, NS
         item.length = itemWidth
         button.image = image
         button.title = ""
-        button.setAccessibilityLabel("Codex quota: \(model.statusText) remaining")
-        button.toolTip = "Codex quota: \(model.statusText) remaining"
+        button.setAccessibilityLabel("Codex Gauge: \(model.statusText) quota remaining")
+        button.toolTip = "Codex Gauge: \(model.statusText) quota remaining"
     }
 
     func popoverWillClose(_ notification: Notification) {
@@ -200,7 +200,7 @@ struct QuotaPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("CODEX QUOTA")
+                    Text("CODEX GAUGE")
                         .font(.caption2.weight(.semibold)).tracking(1.2)
                         .foregroundStyle(.secondary)
                     Text(model.snapshot?.plan ?? "Codex")

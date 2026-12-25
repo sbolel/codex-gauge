@@ -22,7 +22,7 @@ struct PendingResetAuthentication {
                 }
                 return "Spend one Codex reset credit on the signed-in account."
             case .disableRequirement:
-                return "Turn off device authentication for Codex Quota reset credits."
+                return "Turn off device authentication for Codex Gauge reset credits."
             }
         }
     }
