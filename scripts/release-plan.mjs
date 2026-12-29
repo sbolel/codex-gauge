@@ -67,7 +67,22 @@ export async function planRelease(source = root) {
   if (!type) return null;
   const version = previous ? semver.inc(previous, type) : "1.0.0";
   if (!stableVersion(version)) throw new Error("Unsupported release version");
-  const notes = await generateNotes(config.plugins[1][1], {
+  // The conventionalcommits preset independently formats references embedded
+  // in subjects and BREAKING CHANGE text, even with linkReferences disabled.
+  // Keep the existing local issue links, but never generate a cross-repo URL.
+  const notes = await generateNotes({
+    ...config.plugins[1][1],
+    presetConfig: {
+      formatIssueUrl({ host, owner, repository, issue }, reference) {
+        if (!/^\d+$/.test(reference.issue) ||
+            (reference.owner && reference.owner.toLowerCase() !== owner.toLowerCase()) ||
+            (reference.repository && reference.repository.toLowerCase() !== repository.toLowerCase())) {
+          return "";
+        }
+        return `${host}/${owner}/${repository}/${issue}/${reference.issue}`;
+      },
+    },
+  }, {
     ...context,
     lastRelease,
     nextRelease: { version, gitTag: `v${version}`, gitHead: main },
