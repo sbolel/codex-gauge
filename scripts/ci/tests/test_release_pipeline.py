@@ -26,8 +26,14 @@ TAG = "v1.0.0"
 FILE = "CodexGauge-1.0.0-macos-arm64-adhoc-test.zip"
 NOTES = "Reviewed test-only notes."
 EXECUTABLE = "Codex Gauge.app/Contents/MacOS/CodexQuota"
+INFO_PLIST = "Codex Gauge.app/Contents/Info.plist"
+CODE_RESOURCES = "Codex Gauge.app/Contents/_CodeSignature/CodeResources"
 DIRECTORIES = ("Codex Gauge.app/", "Codex Gauge.app/Contents/",
                "Codex Gauge.app/Contents/MacOS/", "Codex Gauge.app/Contents/_CodeSignature/")
+REQUIRED_MODES = {
+    EXECUTABLE: stat.S_IFREG | 0o755, INFO_PLIST: stat.S_IFREG | 0o644,
+    CODE_RESOURCES: stat.S_IFREG | 0o644,
+} | dict.fromkeys(DIRECTORIES, stat.S_IFDIR | 0o755)
 
 
 def write_archive_entry(bundle, name, content, mode, kind, system=3):
@@ -37,12 +43,21 @@ def write_archive_entry(bundle, name, content, mode, kind, system=3):
     bundle.writestr(entry, content)
 
 
-def write_bundle_directories(bundle, overrides=None):
-    for path in DIRECTORIES:
+def write_bundle(bundle, binary, version="1.0.0", overrides=None):
+    details = {
+        EXECUTABLE: binary,
+        INFO_PLIST: plistlib.dumps({
+            "CFBundleExecutable": "CodexQuota", "CFBundleIdentifier": "com.sinanbolel.codexquota",
+            "CFBundleShortVersionString": version, "CFBundleVersion": version,
+        }),
+        CODE_RESOURCES: b"fixture",
+    }
+    for path, mode in REQUIRED_MODES.items():
         override = (overrides or {}).get(path, {})
         if override is None:
             continue
-        fields = {"name": path, "content": b"", "mode": 0o755, "kind": stat.S_IFDIR}
+        fields = {"name": path, "content": details.get(path, b""),
+                  "mode": stat.S_IMODE(mode), "kind": stat.S_IFMT(mode)}
         write_archive_entry(bundle, **(fields | override))
 
 
@@ -101,8 +116,7 @@ class ReleasePipelineTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.files = {name: self.root / name for name in (FILE, f"{FILE}.sha256")}
         with ZipFile(self.files[FILE], "w") as bundle:
-            write_bundle_directories(bundle)
-            write_archive_entry(bundle, EXECUTABLE, b"synthetic binary", 0o755, stat.S_IFREG)
+            write_bundle(bundle, b"synthetic binary")
         digest = hashlib.sha256(self.files[FILE].read_bytes()).hexdigest()
         self.files[f"{FILE}.sha256"].write_text(f"{digest}  {FILE}\n")
         self.github = FakeGitHub()
@@ -261,21 +275,15 @@ class IndependentArchiveTests(unittest.TestCase):
         self.plan.write_text(json.dumps(self.contents))
 
     def payload(self, binary=None, plan=None, name=FILE, bundle_version="1.0.0",
-                mode=0o755, kind=stat.S_IFREG, directory_overrides=None):
+                overrides=None, extra=None):
         inner = self.root / "bundle.zip"
         if binary is None:
             inner.write_bytes(b"arbitrary non-ZIP bytes")
         else:
             with ZipFile(inner, "w") as bundle:
-                write_archive_entry(bundle, EXECUTABLE, binary, mode, kind)
-                write_bundle_directories(bundle, directory_overrides)
-                bundle.writestr("Codex Gauge.app/Contents/_CodeSignature/CodeResources", b"fixture")
-                bundle.writestr("Codex Gauge.app/Contents/Info.plist", plistlib.dumps({
-                    "CFBundleExecutable": "CodexQuota",
-                    "CFBundleIdentifier": "com.sinanbolel.codexquota",
-                    "CFBundleShortVersionString": bundle_version,
-                    "CFBundleVersion": bundle_version,
-                }))
+                write_bundle(bundle, binary, bundle_version, overrides)
+                if extra:
+                    write_archive_entry(bundle, **extra)
         checksum = f"{hashlib.sha256(inner.read_bytes()).hexdigest()}  {name}\n"
         with ZipFile(self.download / "artifact.zip", "w") as outer:
             outer.writestr("release.json", json.dumps(plan or self.contents))
@@ -292,51 +300,54 @@ class IndependentArchiveTests(unittest.TestCase):
             return PUBLISHER["validate_payload"](self.download, PUBLISHER["sha256"](outer), Path(directory),
                                                  "1.0.0", COMMIT, expected)[0]
 
-    def test_rejects_non_executable_and_symlink_even_with_recomputed_digests(self):
-        for mode, kind in ((0o644, stat.S_IFREG), (0o755, stat.S_IFLNK)):
-            with self.subTest(mode=oct(mode), kind=kind):
-                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), mode=mode, kind=kind)
-                message = "Archived executable must be a regular Unix file with mode 0755"
-                review_message = "Unexpected entry in the macOS ZIP" if kind == stat.S_IFLNK else message
-                with self.assertRaisesRegex(RuntimeError, review_message):
-                    REVIEW["verify"](self.download, self.plan)
-                with self.assertRaisesRegex(RuntimeError, message):
-                    self.validate_publisher_payload()
+    def test_rejects_unsafe_modes_on_each_required_entry_with_recomputed_digests(self):
+        unsafe = {0o000, 0o200, 0o444, 0o600, 0o644, 0o666, 0o755, 0o777, 0o1755, 0o2644, 0o4755}
+        for path, expected in REQUIRED_MODES.items():
+            for mode in sorted(unsafe - {stat.S_IMODE(expected)}):
+                with self.subTest(path=path, mode=oct(mode)):
+                    self.payload(binary=bytes.fromhex("cffaedfe0c000001"), overrides={path: {"mode": mode}})
+                    with patch("shutil.copyfileobj", wraps=shutil.copyfileobj) as copy:
+                        with self.assertRaisesRegex(RuntimeError, "must have Unix type and mode"):
+                            REVIEW["verify"](self.download, self.plan)
+                    # Only the outer ZIP's inner archive was copied, never an app member.
+                    self.assertEqual(copy.call_count, 1)
+                    with self.assertRaisesRegex(RuntimeError, "must have Unix type and mode"):
+                        self.validate_publisher_payload()
 
-    def test_rejects_each_non_traversable_directory_with_recomputed_digests(self):
-        for path in DIRECTORIES:
-            with self.subTest(path=path):
-                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), directory_overrides={path: {"mode": 0o644}})
-                with patch("shutil.copyfileobj", wraps=shutil.copyfileobj) as copy:
-                    with self.assertRaisesRegex(RuntimeError, "Archived bundle directory .* mode 0755"):
+    def test_rejects_missing_or_malformed_records_for_each_required_entry(self):
+        for path, expected in REQUIRED_MODES.items():
+            other_kind = stat.S_IFREG if stat.S_ISDIR(expected) else stat.S_IFDIR
+            cases = (None, {"system": 0}, {"kind": 0}, {"kind": stat.S_IFLNK},
+                     {"kind": other_kind}, {"name": "./" + path})
+            if path.endswith("/"):
+                cases += ({"name": path.rstrip("/")}, {"content": b"unexpected"})
+            for override in cases:
+                with self.subTest(path=path, override=override):
+                    self.payload(binary=bytes.fromhex("cffaedfe0c000001"), overrides={path: override})
+                    with self.assertRaises(RuntimeError):
                         REVIEW["verify"](self.download, self.plan)
-                # Only the outer ZIP's inner archive was copied, never an app member.
-                self.assertEqual(copy.call_count, 1)
-                with self.assertRaisesRegex(RuntimeError, "Archived bundle directory .* mode 0755"):
-                    self.validate_publisher_payload()
+                    with self.assertRaises(RuntimeError):
+                        self.validate_publisher_payload()
 
-    def test_rejects_missing_or_malformed_directory_records(self):
-        path = DIRECTORIES[2]
-        cases = (None, {"system": 0}, {"kind": 0}, {"kind": stat.S_IFLNK},
-                 {"name": path.rstrip("/")}, {"content": b"unexpected"})
-        for override in cases:
-            with self.subTest(override=override):
-                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), directory_overrides={path: override})
+    def test_rejects_unexpected_paths_and_unsafe_sidecars(self):
+        for path, mode in (("Codex Gauge.app/Contents/extra", 0o644),
+                           ("__MACOSX/Codex Gauge.app/Contents/._Info.plist", 0o200)):
+            with self.subTest(path=path, mode=oct(mode)):
+                self.payload(binary=bytes.fromhex("cffaedfe0c000001"),
+                             extra={"name": path, "mode": mode, "kind": stat.S_IFREG, "content": b"fixture"})
                 with self.assertRaises(RuntimeError):
                     REVIEW["verify"](self.download, self.plan)
                 with self.assertRaises(RuntimeError):
                     self.validate_publisher_payload()
 
-    def test_accepts_original_executable_and_directory_modes_in_both_paths(self):
-        self.payload(binary=bytes.fromhex("cffaedfe0c000001"), mode=0o755)
+    def test_accepts_and_preserves_all_original_bundle_modes_in_both_paths(self):
+        self.payload(binary=bytes.fromhex("cffaedfe0c000001"))
 
         def inspect(command, **_options):
             if command[0] == "/usr/bin/lipo":
-                executable = Path(command[-1])
-                self.assertEqual(stat.S_IMODE(executable.stat().st_mode), 0o755)
-                archive_root = executable.parents[3]
-                for path in DIRECTORIES:
-                    self.assertEqual(stat.S_IMODE((archive_root / path).stat().st_mode), 0o755)
+                archive_root = Path(command[-1]).parents[3]
+                for path, mode in REQUIRED_MODES.items():
+                    self.assertEqual((archive_root / path).stat().st_mode, mode)
                 return "arm64"
             return "Signature=adhoc"
 
@@ -347,6 +358,7 @@ class IndependentArchiveTests(unittest.TestCase):
         self.assertEqual(inspect_file.call_count, 2)
         verify_signature.assert_called_once()
         self.assertEqual(self.validate_publisher_payload(), NOTES)
+        self.assertEqual(REVIEW["ARCHIVE_MODES"], PUBLISHER["ARCHIVE_MODES"])
 
     def test_publisher_rejects_non_zip_even_with_recomputed_digests(self):
         self.payload()

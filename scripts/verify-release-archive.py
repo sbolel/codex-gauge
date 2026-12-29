@@ -12,15 +12,23 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
+# Keep the layout policy in sync with the checkout-free release publisher.
 APP = PurePosixPath("Codex Gauge.app")
 EXECUTABLE = APP / "Contents/MacOS/CodexQuota"
-BUNDLE_FILES = {APP / "Contents" / file for file in (
-    "Info.plist", "MacOS/CodexQuota", "_CodeSignature/CodeResources",
-)}
+BUNDLE_FILES = {
+    APP / "Contents/Info.plist": stat.S_IFREG | 0o644,
+    APP / "Contents/_CodeSignature/CodeResources": stat.S_IFREG | 0o644,
+    EXECUTABLE: stat.S_IFREG | 0o755,
+}
 BUNDLE_DIRS = {parent for path in BUNDLE_FILES for parent in path.parents if parent.parts}
+BUNDLE_MODES = BUNDLE_FILES | dict.fromkeys(BUNDLE_DIRS, stat.S_IFDIR | 0o755)
+
+# ditto can include these AppleDouble sidecars outside the app bundle.
 MAC_METADATA = PurePosixPath("__MACOSX")
-METADATA_FILES = {MAC_METADATA / path.with_name(f"._{path.name}") for path in BUNDLE_FILES | BUNDLE_DIRS}
+METADATA_FILES = {MAC_METADATA / path.with_name(f"._{path.name}") for path in BUNDLE_MODES}
 METADATA_DIRS = {parent for path in METADATA_FILES for parent in path.parents if parent.parts}
+ARCHIVE_MODES = (BUNDLE_MODES | dict.fromkeys(METADATA_FILES, stat.S_IFREG | 0o644) |
+                 dict.fromkeys(METADATA_DIRS, stat.S_IFDIR | 0o775))
 MAX_ZIP_SIZE = 100 * 1024 * 1024
 
 
@@ -34,29 +42,25 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def validate_bundle_layout(package, executable_limit):
+    entries = {}
+    for entry in package.infolist():
+        path = PurePosixPath(entry.filename)
+        require(path in ARCHIVE_MODES and path not in entries, "Unexpected or duplicate archived path")
+        expected = ARCHIVE_MODES[path]
+        is_dir = stat.S_ISDIR(expected)
+        require(entry.orig_filename == str(path) + ("/" if is_dir else ""), "Noncanonical archived path")
+        require(entry.create_system == 3 and (entry.external_attr >> 16) == expected,
+                f"Archived path {path} must have Unix type and mode {stat.S_IMODE(expected):04o}")
+        limit = executable_limit if path == EXECUTABLE else 64 * 1024
+        require(entry.file_size == 0 if is_dir else 0 < entry.file_size <= limit, "Invalid archived entry size")
+        entries[path] = entry
+    require(BUNDLE_MODES.keys() <= entries.keys(), "Missing required entries from the macOS bundle")
+    return entries
+
 def inspect_app(archive, directory, version):
     with ZipFile(archive) as package:
-        entries = {}
-        for entry in package.infolist():
-            path = PurePosixPath(entry.filename)
-            is_dir = entry.is_dir()
-            expected = (BUNDLE_DIRS | METADATA_DIRS) if is_dir else (BUNDLE_FILES | METADATA_FILES)
-            mode = entry.external_attr >> 16
-            kind = stat.S_IFMT(mode)
-            limit = MAX_ZIP_SIZE if path == EXECUTABLE else 64 * 1024
-            require(path in expected and path not in entries and
-                    entry.orig_filename == str(path) + ("/" if is_dir else "") and
-                    kind in (0, stat.S_IFDIR if is_dir else stat.S_IFREG) and entry.file_size <= limit,
-                    "Unexpected entry in the macOS ZIP")
-            if path in BUNDLE_DIRS:
-                require(entry.create_system == 3 and stat.S_ISDIR(mode) and stat.S_IMODE(mode) == 0o755 and
-                        entry.file_size == 0, f"Archived bundle directory {path} must be an empty Unix directory with mode 0755")
-            if path == EXECUTABLE:
-                require(entry.create_system == 3 and stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755,
-                        "Archived executable must be a regular Unix file with mode 0755")
-            entries[path] = entry
-        require(BUNDLE_DIRS <= entries.keys(), "Missing directories from the macOS bundle")
-        require(BUNDLE_FILES <= entries.keys(), "Missing files from the macOS bundle")
+        entries = validate_bundle_layout(package, MAX_ZIP_SIZE)
         require(package.testzip() is None, "Corrupt macOS ZIP entry")
 
         for path in sorted(BUNDLE_DIRS, key=lambda entry: len(entry.parts)):
@@ -68,8 +72,7 @@ def inspect_app(archive, directory, version):
             target = directory / path
             with package.open(entry) as source, target.open("xb") as output:
                 shutil.copyfileobj(source, output)
-            if path == EXECUTABLE:
-                target.chmod(stat.S_IMODE(entry.external_attr >> 16))
+            target.chmod(stat.S_IMODE(entry.external_attr >> 16))
 
     app = directory / APP
     executable = directory / EXECUTABLE
