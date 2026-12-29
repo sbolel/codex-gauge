@@ -4,12 +4,12 @@
   "private": true,
   "description": "Development-only semantic-release tooling for the native macOS app",
   "engines": {
-    "node": ">=24.23.0"
+    "node": ">=26.15.1"
   },
   "devDependencies": {
-    "@semantic-release/commit-analyzer": "13.0.1",
-    "@semantic-release/release-notes-generator": "14.1.1",
-    "conventional-changelog-conventionalcommits": "9.3.1",
+    "@semantic-release/commit-analyzer": "14.0.0",
+    "@semantic-release/release-notes-generator": "15.0.1",
+    "conventional-changelog-conventionalcommits": "10.4.1",
     "semver": "7.8.6"
   },
   "release": {
