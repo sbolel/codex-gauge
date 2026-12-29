@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 APP = PurePosixPath("Codex Gauge.app")
+EXECUTABLE = APP / "Contents/MacOS/CodexQuota"
 BUNDLE_FILES = {APP / "Contents" / file for file in (
     "Info.plist", "MacOS/CodexQuota", "_CodeSignature/CodeResources",
 )}
@@ -40,25 +41,30 @@ def inspect_app(archive, directory, version):
             path = PurePosixPath(entry.filename)
             is_dir = entry.is_dir()
             expected = (BUNDLE_DIRS | METADATA_DIRS) if is_dir else (BUNDLE_FILES | METADATA_FILES)
-            kind = stat.S_IFMT(entry.external_attr >> 16)
+            mode = entry.external_attr >> 16
+            kind = stat.S_IFMT(mode)
             limit = MAX_ZIP_SIZE if path.name == "CodexQuota" else 64 * 1024
             require(path in expected and path not in seen and entry.filename == str(path) + ("/" if is_dir else "") and
                     kind in (0, stat.S_IFDIR if is_dir else stat.S_IFREG) and entry.file_size <= limit,
                     "Unexpected entry in the macOS ZIP")
+            if path == EXECUTABLE:
+                require(entry.create_system == 3 and stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755,
+                        "Archived executable must be a regular Unix file with mode 0755")
             seen.add(path)
             if path in BUNDLE_FILES:
                 target = directory / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with package.open(entry) as source, target.open("xb") as output:
                     shutil.copyfileobj(source, output)
+                if path == EXECUTABLE:
+                    target.chmod(stat.S_IMODE(mode))
         require(BUNDLE_FILES <= seen, "Missing files from the macOS bundle")
         require(package.testzip() is None, "Corrupt macOS ZIP entry")
 
     app = directory / APP
-    executable = app / "Contents/MacOS/CodexQuota"
+    executable = directory / EXECUTABLE
     with executable.open("rb") as binary:
         require(binary.read(8) == bytes.fromhex("cffaedfe0c000001"), "Expected a thin ARM64 Mach-O executable")
-    executable.chmod(0o755)
     with (app / "Contents/Info.plist").open("rb") as source:
         info = plistlib.load(source)
     require(info.get("CFBundleExecutable") == "CodexQuota" and

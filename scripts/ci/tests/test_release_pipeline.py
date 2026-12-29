@@ -4,13 +4,14 @@ import hashlib
 import json
 import plistlib
 import runpy
+import stat
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github/workflows/release-pipeline.yml"
 CODE = textwrap.dedent(WORKFLOW.read_text().split("<<'PY'\n", 1)[1].split("\n          PY\n", 1)[0])
@@ -23,6 +24,14 @@ COMMIT = "a" * 40
 TAG = "v1.0.0"
 FILE = "CodexGauge-1.0.0-macos-arm64-adhoc-test.zip"
 NOTES = "Reviewed test-only notes."
+EXECUTABLE = "Codex Gauge.app/Contents/MacOS/CodexQuota"
+
+
+def write_executable(bundle, binary, mode=0o755, kind=stat.S_IFREG):
+    entry = ZipInfo(EXECUTABLE)
+    entry.create_system = 3
+    entry.external_attr = (kind | mode) << 16
+    bundle.writestr(entry, binary)
 
 
 class FakeGitHub:
@@ -79,7 +88,8 @@ class ReleasePipelineTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.files = {name: self.root / name for name in (FILE, f"{FILE}.sha256")}
-        self.files[FILE].write_bytes(b"synthetic archive")
+        with ZipFile(self.files[FILE], "w") as bundle:
+            write_executable(bundle, b"synthetic binary")
         digest = hashlib.sha256(self.files[FILE].read_bytes()).hexdigest()
         self.files[f"{FILE}.sha256"].write_text(f"{digest}  {FILE}\n")
         self.github = FakeGitHub()
@@ -237,13 +247,14 @@ class IndependentArchiveTests(unittest.TestCase):
         self.plan = self.root / "release.json"
         self.plan.write_text(json.dumps(self.contents))
 
-    def payload(self, binary=None, plan=None, name=FILE, bundle_version="1.0.0"):
+    def payload(self, binary=None, plan=None, name=FILE, bundle_version="1.0.0",
+                mode=0o755, kind=stat.S_IFREG):
         inner = self.root / "bundle.zip"
         if binary is None:
             inner.write_bytes(b"arbitrary non-ZIP bytes")
         else:
             with ZipFile(inner, "w") as bundle:
-                bundle.writestr("Codex Gauge.app/Contents/MacOS/CodexQuota", binary)
+                write_executable(bundle, binary, mode, kind)
                 bundle.writestr("Codex Gauge.app/Contents/_CodeSignature/CodeResources", b"fixture")
                 bundle.writestr("Codex Gauge.app/Contents/Info.plist", plistlib.dumps({
                     "CFBundleExecutable": "CodexQuota",
@@ -256,6 +267,49 @@ class IndependentArchiveTests(unittest.TestCase):
             outer.writestr("release.json", json.dumps(plan or self.contents))
             outer.write(inner, name)
             outer.writestr(f"{name}.sha256", checksum)
+
+    def validate_publisher_payload(self):
+        outer = self.download / "artifact.zip"
+        with ZipFile(outer) as artifact:
+            expected = {name: hashlib.sha256(artifact.read(member)).hexdigest() for name, member in (
+                ("plan", "release.json"), ("archive", FILE), ("checksum", f"{FILE}.sha256"),
+            )}
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            return PUBLISHER["validate_payload"](self.download, PUBLISHER["sha256"](outer), Path(directory),
+                                                 "1.0.0", COMMIT, expected)[0]
+
+    def test_rejects_non_executable_and_symlink_even_with_recomputed_digests(self):
+        for mode, kind in ((0o644, stat.S_IFREG), (0o755, stat.S_IFLNK)):
+            with self.subTest(mode=oct(mode), kind=kind):
+                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), mode=mode, kind=kind)
+                message = "Archived executable must be a regular Unix file with mode 0755"
+                review_message = "Unexpected entry in the macOS ZIP" if kind == stat.S_IFLNK else message
+                with self.assertRaisesRegex(RuntimeError, review_message):
+                    REVIEW["verify"](self.download, self.plan)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    self.validate_publisher_payload()
+
+    def test_accepts_original_executable_mode_in_both_paths(self):
+        self.payload(binary=bytes.fromhex("cffaedfe0c000001"), mode=0o755)
+
+        def inspect(command, **_options):
+            if command[0] == "/usr/bin/lipo":
+                self.assertEqual(stat.S_IMODE(Path(command[-1]).stat().st_mode), 0o755)
+                return "arm64"
+            return "Signature=adhoc"
+
+        with (patch("subprocess.check_output", side_effect=inspect) as inspect_file,
+              patch("subprocess.run") as verify_signature):
+            proof = REVIEW["verify"](self.download, self.plan)
+        self.assertEqual(proof["version"], "1.0.0")
+        self.assertEqual(inspect_file.call_count, 2)
+        verify_signature.assert_called_once()
+        self.assertEqual(self.validate_publisher_payload(), NOTES)
+
+    def test_publisher_rejects_non_zip_even_with_recomputed_digests(self):
+        self.payload()
+        with self.assertRaises(BadZipFile):
+            self.validate_publisher_payload()
 
     def test_rejects_independently_plausible_notes_and_version_substitution(self):
         for altered in ({"notes": "Substituted notes."}, {"version": "9.9.9"}):

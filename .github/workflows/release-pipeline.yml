@@ -269,6 +269,14 @@ jobs:
                       manifest["notes"].strip(), "Release plan does not match the checked revision")
               expected_checksum = f"{expected['archive']}  {archive}\n"
               require((staging / checksum).read_bytes() == expected_checksum.encode(), "Invalid ZIP checksum")
+              with ZipFile(staging / archive) as package:
+                  executables = [entry for entry in package.infolist()
+                                 if entry.filename == "Codex Gauge.app/Contents/MacOS/CodexQuota"]
+                  require(len(executables) == 1, "Expected one archived executable")
+                  executable = executables[0]
+                  mode = executable.external_attr >> 16
+                  require(executable.create_system == 3 and stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755,
+                          "Archived executable must be a regular Unix file with mode 0755")
               return manifest["notes"], {name: staging / name for name in (archive, checksum)}
 
 

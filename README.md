@@ -18,7 +18,7 @@ Requirements: macOS 14+, Swift 5.10+, a signed-in Codex CLI (Homebrew `/opt/home
 
 ```sh
 make test
-./scripts/build-app.sh --install
+make install
 open "$HOME/Applications/Codex Gauge.app"
 ```
 
@@ -78,6 +78,7 @@ make policy-test   # offline workflow-pin and commit policy regression tests
 make release-test  # semantic-release regression tests in synthetic Git repos
 make release-plan  # calculate the next version and notes without publication
 make build         # local signed macOS bundle
+make install       # install under ~/Applications if no installation exists
 make archive-check # clean, temporary ZIP build and extraction check
 make audit-scanner-test # verify the pinned scanner with a harmless local fixture
 make check         # lints, policy tests, coverage and build
