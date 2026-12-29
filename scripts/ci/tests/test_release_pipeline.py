@@ -4,6 +4,7 @@ import hashlib
 import json
 import plistlib
 import runpy
+import shutil
 import stat
 import tempfile
 import textwrap
@@ -25,13 +26,24 @@ TAG = "v1.0.0"
 FILE = "CodexGauge-1.0.0-macos-arm64-adhoc-test.zip"
 NOTES = "Reviewed test-only notes."
 EXECUTABLE = "Codex Gauge.app/Contents/MacOS/CodexQuota"
+DIRECTORIES = ("Codex Gauge.app/", "Codex Gauge.app/Contents/",
+               "Codex Gauge.app/Contents/MacOS/", "Codex Gauge.app/Contents/_CodeSignature/")
 
 
-def write_executable(bundle, binary, mode=0o755, kind=stat.S_IFREG):
-    entry = ZipInfo(EXECUTABLE)
-    entry.create_system = 3
+def write_archive_entry(bundle, name, content, mode, kind, system=3):
+    entry = ZipInfo(name)
+    entry.create_system = system
     entry.external_attr = (kind | mode) << 16
-    bundle.writestr(entry, binary)
+    bundle.writestr(entry, content)
+
+
+def write_bundle_directories(bundle, overrides=None):
+    for path in DIRECTORIES:
+        override = (overrides or {}).get(path, {})
+        if override is None:
+            continue
+        fields = {"name": path, "content": b"", "mode": 0o755, "kind": stat.S_IFDIR}
+        write_archive_entry(bundle, **(fields | override))
 
 
 class FakeGitHub:
@@ -89,7 +101,8 @@ class ReleasePipelineTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.files = {name: self.root / name for name in (FILE, f"{FILE}.sha256")}
         with ZipFile(self.files[FILE], "w") as bundle:
-            write_executable(bundle, b"synthetic binary")
+            write_bundle_directories(bundle)
+            write_archive_entry(bundle, EXECUTABLE, b"synthetic binary", 0o755, stat.S_IFREG)
         digest = hashlib.sha256(self.files[FILE].read_bytes()).hexdigest()
         self.files[f"{FILE}.sha256"].write_text(f"{digest}  {FILE}\n")
         self.github = FakeGitHub()
@@ -248,13 +261,14 @@ class IndependentArchiveTests(unittest.TestCase):
         self.plan.write_text(json.dumps(self.contents))
 
     def payload(self, binary=None, plan=None, name=FILE, bundle_version="1.0.0",
-                mode=0o755, kind=stat.S_IFREG):
+                mode=0o755, kind=stat.S_IFREG, directory_overrides=None):
         inner = self.root / "bundle.zip"
         if binary is None:
             inner.write_bytes(b"arbitrary non-ZIP bytes")
         else:
             with ZipFile(inner, "w") as bundle:
-                write_executable(bundle, binary, mode, kind)
+                write_archive_entry(bundle, EXECUTABLE, binary, mode, kind)
+                write_bundle_directories(bundle, directory_overrides)
                 bundle.writestr("Codex Gauge.app/Contents/_CodeSignature/CodeResources", b"fixture")
                 bundle.writestr("Codex Gauge.app/Contents/Info.plist", plistlib.dumps({
                     "CFBundleExecutable": "CodexQuota",
@@ -289,12 +303,40 @@ class IndependentArchiveTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, message):
                     self.validate_publisher_payload()
 
-    def test_accepts_original_executable_mode_in_both_paths(self):
+    def test_rejects_each_non_traversable_directory_with_recomputed_digests(self):
+        for path in DIRECTORIES:
+            with self.subTest(path=path):
+                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), directory_overrides={path: {"mode": 0o644}})
+                with patch("shutil.copyfileobj", wraps=shutil.copyfileobj) as copy:
+                    with self.assertRaisesRegex(RuntimeError, "Archived bundle directory .* mode 0755"):
+                        REVIEW["verify"](self.download, self.plan)
+                # Only the outer ZIP's inner archive was copied, never an app member.
+                self.assertEqual(copy.call_count, 1)
+                with self.assertRaisesRegex(RuntimeError, "Archived bundle directory .* mode 0755"):
+                    self.validate_publisher_payload()
+
+    def test_rejects_missing_or_malformed_directory_records(self):
+        path = DIRECTORIES[2]
+        cases = (None, {"system": 0}, {"kind": 0}, {"kind": stat.S_IFLNK},
+                 {"name": path.rstrip("/")}, {"content": b"unexpected"})
+        for override in cases:
+            with self.subTest(override=override):
+                self.payload(binary=bytes.fromhex("cffaedfe0c000001"), directory_overrides={path: override})
+                with self.assertRaises(RuntimeError):
+                    REVIEW["verify"](self.download, self.plan)
+                with self.assertRaises(RuntimeError):
+                    self.validate_publisher_payload()
+
+    def test_accepts_original_executable_and_directory_modes_in_both_paths(self):
         self.payload(binary=bytes.fromhex("cffaedfe0c000001"), mode=0o755)
 
         def inspect(command, **_options):
             if command[0] == "/usr/bin/lipo":
-                self.assertEqual(stat.S_IMODE(Path(command[-1]).stat().st_mode), 0o755)
+                executable = Path(command[-1])
+                self.assertEqual(stat.S_IMODE(executable.stat().st_mode), 0o755)
+                archive_root = executable.parents[3]
+                for path in DIRECTORIES:
+                    self.assertEqual(stat.S_IMODE((archive_root / path).stat().st_mode), 0o755)
                 return "arm64"
             return "Signature=adhoc"
 

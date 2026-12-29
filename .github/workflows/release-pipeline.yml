@@ -174,7 +174,7 @@ jobs:
           import stat
           import sys
           import tempfile
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
           from urllib.parse import urlencode
           from zipfile import BadZipFile, ZipFile
 
@@ -238,6 +238,34 @@ jobs:
                   return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+          def validate_bundle_permissions(archive):
+              app = PurePosixPath("Codex Gauge.app")
+              executable = app / "Contents/MacOS/CodexQuota"
+              directories = {app, app / "Contents", app / "Contents/MacOS", app / "Contents/_CodeSignature"}
+              required = directories | {executable}
+              seen = set()
+              with ZipFile(archive) as package:
+                  for entry in package.infolist():
+                      path = PurePosixPath(entry.filename)
+                      if path not in required:
+                          continue
+                      is_dir = path in directories
+                      canonical = str(path) + ("/" if is_dir else "")
+                      require(path not in seen and entry.orig_filename == canonical,
+                              "Invalid or duplicate archived bundle path")
+                      mode = entry.external_attr >> 16
+                      if is_dir:
+                          require(entry.create_system == 3 and stat.S_ISDIR(mode) and stat.S_IMODE(mode) == 0o755 and
+                                  entry.file_size == 0,
+                                  f"Archived bundle directory {path} must be an empty Unix directory with mode 0755")
+                      else:
+                          require(entry.create_system == 3 and stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755,
+                                  "Archived executable must be a regular Unix file with mode 0755")
+                      seen.add(path)
+              require(directories <= seen, "Missing directories from the macOS bundle")
+              require(executable in seen, "Expected one archived executable")
+
+
           def validate_payload(directory, artifact_digest, staging, version, commit, expected):
               files = list(directory.iterdir())
               require(len(files) == 1 and files[0].suffix == ".zip" and
@@ -269,14 +297,7 @@ jobs:
                       manifest["notes"].strip(), "Release plan does not match the checked revision")
               expected_checksum = f"{expected['archive']}  {archive}\n"
               require((staging / checksum).read_bytes() == expected_checksum.encode(), "Invalid ZIP checksum")
-              with ZipFile(staging / archive) as package:
-                  executables = [entry for entry in package.infolist()
-                                 if entry.filename == "Codex Gauge.app/Contents/MacOS/CodexQuota"]
-                  require(len(executables) == 1, "Expected one archived executable")
-                  executable = executables[0]
-                  mode = executable.external_attr >> 16
-                  require(executable.create_system == 3 and stat.S_ISREG(mode) and stat.S_IMODE(mode) == 0o755,
-                          "Archived executable must be a regular Unix file with mode 0755")
+              validate_bundle_permissions(staging / archive)
               return manifest["notes"], {name: staging / name for name in (archive, checksum)}
 
 
