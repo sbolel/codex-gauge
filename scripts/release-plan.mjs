@@ -37,11 +37,17 @@ export function stableVersion(value) {
 // Use the official semantic-release analyzer and release-notes generator rather
 // than its full runner, which unconditionally installs unused publishing deps.
 // Only read-only Git commands are permitted here; no remote or credentials.
-export async function planRelease(source = root) {
-  const main = git(source, "rev-parse", "--verify", "refs/heads/main^{commit}").trim();
+export async function planRelease(source = root, releaseCommit) {
+  if (releaseCommit !== undefined && !/^[a-f0-9]{40}$/.test(releaseCommit)) {
+    throw new Error("Expected an exact release commit");
+  }
+  const main = git(source, "rev-parse", "--verify", `${releaseCommit ?? "refs/heads/main"}^{commit}`).trim();
+  const tipTags = releaseCommit === undefined ? [] : git(source, "tag", "--points-at", main, "--list", "v*")
+    .trim().split("\n").filter(tag => stableVersion(tag.slice(1)));
+  if (tipTags.length > 1) throw new Error("Multiple stable tags point at the release commit");
   const versions = git(source, "tag", "--merged", main, "--list", "v*")
     .split("\n")
-    .filter((tag) => tag.startsWith("v") && stableVersion(tag.slice(1)))
+    .filter((tag) => tag.startsWith("v") && stableVersion(tag.slice(1)) && !tipTags.includes(tag))
     .map((tag) => tag.slice(1));
   const previous = semver.rsort(versions)[0];
   const lastRelease = previous
@@ -64,9 +70,15 @@ export async function planRelease(source = root) {
   // The analyzer normally logs whole commit bodies. Keep them out of logs.
   const context = { commits, cwd: root, logger: { log() {} } };
   const type = await analyzeCommits(config.plugins[0][1], context);
-  if (!type) return null;
+  if (!type) {
+    if (tipTags.length) throw new Error("Existing release tag does not match a release plan");
+    return null;
+  }
   const version = previous ? semver.inc(previous, type) : "1.0.0";
   if (!stableVersion(version)) throw new Error("Unsupported release version");
+  if (tipTags.length && tipTags[0] !== `v${version}`) {
+    throw new Error("Existing release tag does not match the planned version");
+  }
   // The conventionalcommits preset independently formats references embedded
   // in subjects and BREAKING CHANGE text, even with linkReferences disabled.
   // Keep the existing local issue links, but never generate a cross-repo URL.
@@ -89,7 +101,7 @@ export async function planRelease(source = root) {
     // Metadata for formatting notes only; the plugin makes no API calls.
     options: { repositoryUrl: "https://github.com/sbolel/codex-gauge.git" },
   });
-  return { version, notes };
+  return { version, notes, previous };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

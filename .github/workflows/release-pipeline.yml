@@ -1,0 +1,447 @@
+name: Release Pipeline
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push must not cancel a publisher that has created a tag or draft.
+concurrency:
+  group: gauge-release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: >-
+      github.ref == 'refs/heads/main' && !github.event.repository.fork &&
+      (github.event_name == 'workflow_dispatch' || vars.GAUGE_RELEASE_PUBLISH == 'true')
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: ci
+    runs-on: macos-15
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact revision and action policy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          make policy
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - name: Calculate the read-only release plan
+        id: plan
+        env:
+          npm_config_engine_strict: 'true'
+        run: |
+          set -euo pipefail
+          make release-tools
+          mkdir "$RUNNER_TEMP/gauge-release"
+          node scripts/prepare-release.mjs "$GITHUB_SHA" "$RUNNER_TEMP/gauge-release" "$GITHUB_OUTPUT"
+      - name: Build and inspect the ad-hoc test archive
+        if: steps.plan.outputs.version != ''
+        env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
+        run: ./scripts/build-app.sh --release-archive "$RUNNER_TEMP/gauge-release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.version != ''
+        id: artifact
+        with:
+          name: gauge-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gauge-release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.artifact-id != ''
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.archive.outputs.version }}
+      artifact-digest: ${{ steps.archive.outputs.artifact-digest }}
+      plan-digest: ${{ steps.archive.outputs.plan-digest }}
+      archive-digest: ${{ steps.archive.outputs.archive-digest }}
+      checksum-digest: ${{ steps.archive.outputs.checksum-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - name: Independently calculate the expected release plan
+        id: plan
+        env:
+          npm_config_engine_strict: 'true'
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          make release-tools
+          mkdir "$RUNNER_TEMP/gauge-expected"
+          node scripts/prepare-release.mjs "$GITHUB_SHA" "$RUNNER_TEMP/gauge-expected" "$GITHUB_OUTPUT"
+      - name: Require a published immutable predecessor from the independent plan
+        if: steps.plan.outputs.previous != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          state="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$PREVIOUS" \
+            --jq '[.tag_name, .draft, .prerelease, .immutable] | @tsv')"
+          [[ "$state" == "v$PREVIOUS"$'\tfalse\tfalse\ttrue' ]]
+      - name: Require the preparation artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.prepare.outputs.artifact-id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/gauge-review
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Verify expected bytes, ARM64 bundle and ad-hoc signature
+        id: archive
+        run: |
+          python3 -I scripts/verify-release-archive.py "$RUNNER_TEMP/gauge-review" \
+            "$RUNNER_TEMP/gauge-expected/release.json" "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [ci, prepare, verify]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !github.event.repository.fork && vars.GAUGE_RELEASE_PUBLISH == 'true' &&
+      needs.ci.result == 'success' && needs.prepare.result == 'success' &&
+      needs.verify.result == 'success' && needs.verify.outputs.version != ''
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+      PAYLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+      PLAN_DIGEST: ${{ needs.verify.outputs.plan-digest }}
+      ARCHIVE_DIGEST: ${{ needs.verify.outputs.archive-digest }}
+      CHECKSUM_DIGEST: ${{ needs.verify.outputs.checksum-digest }}
+    steps:
+      - name: Require the preparation artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.prepare.outputs.artifact-id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/gauge-download
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Validate the package and signed main commit before minting a token
+        env:
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/publish-gauge.py" <<'PY'
+          import hashlib
+          import http.client
+          import json
+          import os
+          import re
+          import shutil
+          import stat
+          import sys
+          import tempfile
+          from pathlib import Path
+          from urllib.parse import urlencode
+          from zipfile import BadZipFile, ZipFile
+
+          VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+          MAX_ASSET = 100 * 1024 * 1024
+          REQUIRED_JOBS = {
+              "Conventional Commits",
+              "Swift lint, test, coverage and build",
+              "Markdown, workflow lint and policy tests",
+              "Grype, Trivy, npm audit, Gitleaks and TruffleHog",
+          }
+
+
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+
+          def request(path, token, *, method="GET", payload=None, asset=None):
+              host = "uploads.github.com" if asset else "api.github.com"
+              headers = {
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "User-Agent": "codex-gauge-release",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              }
+              connection = http.client.HTTPSConnection(host, timeout=30)
+              try:
+                  if asset:
+                      headers.update({"Content-Type": "application/octet-stream",
+                                      "Content-Length": str(asset.stat().st_size)})
+                      with asset.open("rb") as stream:
+                          connection.request(method, path, body=stream, headers=headers)
+                  else:
+                      if payload is not None:
+                          headers["Content-Type"] = "application/json"
+                      body = None if payload is None else json.dumps(payload).encode()
+                      connection.request(method, path, body=body, headers=headers)
+                  response = connection.getresponse()
+                  require(200 <= response.status < 300, f"GitHub API {method} failed ({response.status})")
+                  data = response.read(8 * 1024 * 1024 + 1)
+                  require(len(data) <= 8 * 1024 * 1024, "GitHub API response exceeds size limit")
+                  return json.loads(data)
+              finally:
+                  connection.close()
+
+
+          def inventory(endpoint, token, key=None):
+              for page in range(1, 21):
+                  result = request(f"{endpoint}?per_page=100&page={page}", token)
+                  entries = result if key is None else result[key]
+                  require(isinstance(entries, list) and len(entries) <= 100, "Invalid GitHub inventory")
+                  yield from entries
+                  if len(entries) < 100:
+                      return
+              raise RuntimeError("GitHub inventory exceeds pagination limit")
+
+
+          def sha256(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+          def validate_payload(directory, artifact_digest, staging, version, commit, expected):
+              files = list(directory.iterdir())
+              require(len(files) == 1 and files[0].suffix == ".zip" and
+                      stat.S_ISREG(files[0].lstat().st_mode), "Expected one regular same-run artifact")
+              require(files[0].stat().st_size <= MAX_ASSET + 1024 * 1024 and
+                      sha256(files[0]) == artifact_digest, "Workflow artifact digest mismatch")
+              archive_pattern = rf"CodexGauge-{re.escape(version)}-macos-arm64-adhoc-test\.zip"
+              with ZipFile(files[0]) as artifact:
+                  names = artifact.namelist()
+                  archives = [name for name in names if re.fullmatch(archive_pattern, name)]
+                  require(len(archives) == 1, "Expected one named ad-hoc test archive")
+                  archive = archives[0]
+                  checksum = f"{archive}.sha256"
+                  limits = {"release.json": 128 * 1024, archive: MAX_ASSET, checksum: 512}
+                  require(len(names) == len(limits) and set(names) == set(limits), "Unexpected artifact entries")
+                  for entry in artifact.infolist():
+                      kind = stat.S_IFMT(entry.external_attr >> 16)
+                      require(kind in (0, stat.S_IFREG) and 0 < entry.file_size <= limits[entry.filename],
+                              "Invalid release artifact entry")
+                      with artifact.open(entry) as stream, (staging / entry.filename).open("xb") as output:
+                          shutil.copyfileobj(stream, output)
+              require(sha256(staging / "release.json") == expected["plan"] and
+                      sha256(staging / archive) == expected["archive"] and
+                      sha256(staging / checksum) == expected["checksum"],
+                      "Payload does not match independent verification")
+              manifest = json.loads((staging / "release.json").read_text(encoding="utf-8"))
+              require(set(manifest) == {"commit", "version", "notes"} and manifest["commit"] == commit and
+                      manifest["version"] == version and isinstance(manifest["notes"], str) and
+                      manifest["notes"].strip(), "Release plan does not match the checked revision")
+              expected_checksum = f"{expected['archive']}  {archive}\n"
+              require((staging / checksum).read_bytes() == expected_checksum.encode(), "Invalid ZIP checksum")
+              return manifest["notes"], {name: staging / name for name in (archive, checksum)}
+
+
+          def require_main(api, commit, token):
+              obj = request(f"{api}/git/ref/heads/main", token)["object"]
+              require(obj["type"] == "commit" and obj["sha"] == commit,
+                      "Release revision is no longer main")
+
+          def require_immutable(api, token):
+              setting = request(f"{api}/immutable-releases", token)
+              require(setting["enabled"] is True, "Effective immutable releases are disabled")
+
+
+          def validate_run(api, commit, run_id, token):
+              run = request(f"{api}/actions/runs/{run_id}", token)
+              require(run["head_sha"] == commit and run["head_branch"] == "main" and run["event"] == "push" and
+                      run["path"] == ".github/workflows/release-pipeline.yml", "Unexpected release workflow run")
+              jobs = list(inventory(f"{api}/actions/runs/{run_id}/jobs", token, "jobs"))
+              for name in REQUIRED_JOBS:
+                  checks = [job for job in jobs if job["name"].rsplit(" / ", 1)[-1] == name]
+                  require(len(checks) == 1 and checks[0]["status"] == "completed" and
+                          checks[0]["conclusion"] == "success", f"Missing or failed same-run job: {name}")
+
+
+          def verify_assets(api, release_id, files, token, *, complete=False):
+              assets = list(inventory(f"{api}/releases/{release_id}/assets", token))
+              names = [asset["name"] for asset in assets]
+              require(len(names) == len(set(names)) and set(names) <= files.keys(), "Unexpected release assets")
+              require(not complete or set(names) == files.keys(), "Release assets are incomplete")
+              for asset in assets:
+                  path = files[asset["name"]]
+                  require(asset["state"] == "uploaded" and asset["size"] == path.stat().st_size and
+                          asset["digest"] == f"sha256:{sha256(path)}", "Existing release asset differs")
+              return set(names)
+
+
+          def publish(api, commit, tag, notes, files, token, config_token):
+              ref = f"refs/tags/{tag}"
+              title = f"Codex Gauge {tag}"
+
+              def current_tag():
+                  matches = request(f"{api}/git/matching-refs/tags/{tag}", token)
+                  exact = [entry for entry in matches if entry["ref"] == ref]
+                  require(len(exact) <= 1, "Multiple matching Git refs")
+                  if exact:
+                      obj = exact[0]["object"]
+                      require(obj["type"] == "commit" and obj["sha"] == commit, "Release tag points elsewhere")
+                  return bool(exact)
+
+              def identify(release):
+                  require(type(release["id"]) is int and release["id"] > 0 and release["tag_name"] == tag and
+                          release["name"] == title and release["body"] == notes and release["prerelease"] is False,
+                          "Conflicting release metadata")
+                  return release["id"]
+
+              def require_live_state():
+                  require_immutable(api, config_token)
+                  require_main(api, commit, token)
+
+              require_live_state()
+              tagged = current_tag()
+              matches = []
+              for release in inventory(f"{api}/releases", token):
+                  if release["tag_name"] == tag:
+                      matches.append(release)
+                  else:
+                      require(release["draft"] is False, "Resolve the other release draft before continuing")
+              require(len(matches) <= 1, "Multiple releases use the planned tag")
+              if matches:
+                  release = matches[0]
+                  release_id = identify(release)
+                  require(tagged, "Existing release lacks the exact tag")
+                  if release["draft"] is False:
+                      require(release["immutable"] is True, "Existing published release is mutable")
+                      verify_assets(api, release_id, files, token, complete=True)
+                      print("Exact immutable release already exists.")
+                      return
+              else:
+                  if not tagged:
+                      require_live_state()
+                      request(f"{api}/git/refs", token, method="POST", payload={"ref": ref, "sha": commit})
+                  require(current_tag(), "Release tag is missing")
+                  require_live_state()
+                  release = request(f"{api}/releases", token, method="POST", payload={
+                      "tag_name": tag, "target_commitish": commit, "name": title, "body": notes,
+                      "draft": True, "prerelease": False,
+                  })
+                  release_id = identify(release)
+              require(release["draft"] is True and release["immutable"] is False, "Expected a mutable draft")
+              existing = verify_assets(api, release_id, files, token)
+              for name, path in files.items():
+                  if name not in existing:
+                      require_live_state()
+                      request(f"{api}/releases/{release_id}/assets?{urlencode({'name': name})}", token,
+                              method="POST", asset=path)
+              draft = request(f"{api}/releases/{release_id}", token)
+              require(identify(draft) == release_id and draft["draft"] is True and draft["immutable"] is False,
+                      "Draft changed before publication")
+              verify_assets(api, release_id, files, token, complete=True)
+              require(current_tag(), "Release tag disappeared")
+              # GitHub does not provide a single conditional write across these resources.
+              require_live_state()
+              result = request(f"{api}/releases/{release_id}", token, method="PATCH", payload={"draft": False})
+              require(identify(result) == release_id and result["draft"] is False and result["immutable"] is True,
+                      "Publication did not return an immutable release")
+              verify_assets(api, release_id, files, token, complete=True)
+              print(f"Verified immutable source release {tag} and its ad-hoc test assets.")
+
+
+          def main(mode):
+              require(mode in {"validate", "check-config", "publish"}, "Unknown publisher mode")
+              repository = os.environ["GITHUB_REPOSITORY"]
+              commit = os.environ["GITHUB_SHA"]
+              run_id = os.environ["GITHUB_RUN_ID"]
+              version = os.environ["RELEASE_VERSION"]
+              digest = os.environ["PAYLOAD_DIGEST"].removeprefix("sha256:")
+              expected = {name: os.environ[f"{name.upper()}_DIGEST"] for name in ("plan", "archive", "checksum")}
+              require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) and
+                      re.fullmatch(r"[0-9a-f]{40}", commit) and re.fullmatch(r"[1-9][0-9]*", run_id) and
+                      re.fullmatch(VERSION, version) and re.fullmatch(r"[0-9a-f]{64}", digest) and
+                      all(re.fullmatch(r"[0-9a-f]{64}", value) for value in expected.values()) and
+                      os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ["GITHUB_REF"] == "refs/heads/main",
+                      "Invalid publication context")
+              api = f"/repos/{repository}"
+              if mode == "check-config":
+                  require_immutable(api, os.environ["CONFIG_TOKEN"])
+                  return
+              read_token = os.environ["READ_TOKEN"]
+              with tempfile.TemporaryDirectory(prefix="gauge-release-") as stage:
+                  download = Path(os.environ["RUNNER_TEMP"]) / "gauge-download"
+                  notes, files = validate_payload(download, digest, Path(stage), version, commit, expected)
+                  require_main(api, commit, read_token)
+                  verification = request(f"{api}/commits/{commit}", read_token)
+                  require(verification["sha"] == commit and verification["commit"]["verification"]["verified"] is True,
+                          "Release commit signature was not verified by GitHub")
+                  validate_run(api, commit, run_id, read_token)
+                  if mode == "publish":
+                      publish(api, commit, f"v{version}", notes, files, os.environ["RELEASE_TOKEN"],
+                              os.environ["CONFIG_TOKEN"])
+
+
+          if __name__ == "__main__":
+              try:
+                  main(sys.argv[1])
+              except RuntimeError as error:
+                  sys.exit(str(error))
+              except (OSError, ValueError, TypeError, KeyError, BadZipFile, http.client.HTTPException):
+                  sys.exit("Release verification failed while reading the artifact or GitHub API.")
+          PY
+          python3 -I "$RUNNER_TEMP/publish-gauge.py" validate
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: config-token
+        with:
+          client-id: ${{ vars.GAUGE_RELEASE_CONFIG_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GAUGE_RELEASE_CONFIG_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-administration: read
+      - name: Require effective immutable releases before minting the write token
+        env:
+          CONFIG_TOKEN: ${{ steps.config-token.outputs.token }}
+        run: python3 -I "$RUNNER_TEMP/publish-gauge.py" check-config
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: release-token
+        with:
+          client-id: ${{ vars.GAUGE_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GAUGE_RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Create or resume the draft and publish the verified assets
+        env:
+          READ_TOKEN: ${{ github.token }}
+          CONFIG_TOKEN: ${{ steps.config-token.outputs.token }}
+          RELEASE_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: python3 -I "$RUNNER_TEMP/publish-gauge.py" publish
