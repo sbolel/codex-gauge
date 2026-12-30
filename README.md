@@ -18,7 +18,7 @@ Requirements: macOS 14+, Swift 5.10+, a signed-in Codex CLI (Homebrew `/opt/home
 
 ```sh
 make test
-./scripts/build-app.sh --install
+make install
 open "$HOME/Applications/Codex Gauge.app"
 ```
 
@@ -78,6 +78,7 @@ make policy-test   # offline workflow-pin and commit policy regression tests
 make release-test  # semantic-release regression tests in synthetic Git repos
 make release-plan  # calculate the next version and notes without publication
 make build         # local signed macOS bundle
+make install       # install under ~/Applications if no installation exists
 make archive-check # clean, temporary ZIP build and extraction check
 make audit-scanner-test # verify the pinned scanner with a harmless local fixture
 make check         # lints, policy tests, coverage and build
@@ -95,6 +96,7 @@ Tests exercise synthetic account responses, fake subprocesses and state transiti
 - **Conventional Commits:** new non-merge commits and PR titles are checked by CI. The repository-local commit-msg hook checks messages before committing. The first push checks all non-merge commits, including the root.
 - **Release Plan:** manually dispatched on main or run locally via `make release-plan`. Official semantic-release analyzer and release-note plugins calculate versions from read-only local Git history; fixes/performance changes produce patches, features produce minors, and breaking changes produce majors. Documentation-only commits don't require a release. No tags, pushes, or releases are created. See [release readiness](docs/PUBLISHING.md).
 - **Release Build:** manually triggered or a stable version tag (`vX.Y.Z`), with the tag overriding the local `VERSION` for the bundle and ZIP name. Requires CI and policy checks to succeed, then builds an ad-hoc-signed ZIP with SHA-256 checksum as a workflow artifact. It does not publish a release or notarize the binary.
+- **Release Pipeline:** prepares a versioned source release and verifies an optional ad-hoc-signed macOS test ZIP on `main`. The [release runbook](docs/RELEASE_PIPELINE.md) describes the separate activation and configuration required before the publisher can run.
 
 To actually block noncompliant merges after these workflows are on the default branch, require the CI checks and the `workflow-policy/immutable-pins` status in a GitHub branch ruleset and require owner review of workflow changes. The policy workflow does not itself configure repository settings. When updating Actions, update the lock manifest alongside the SHA and run `make policy` after the 24-hour window.
 

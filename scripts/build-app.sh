@@ -16,7 +16,17 @@ fi
 swift build "${build_args[@]}"
 bin="$(swift build --disable-sandbox -c release --show-bin-path)/CodexQuota"
 bundle="$PWD/.build/Codex Gauge.app"
-if [[ "${1:-}" == "--check-archive" ]]; then
+mode="${1:-}"
+archive="app.zip"
+if [[ "$mode" == "--release-archive" ]]; then
+    : "${RELEASE_VERSION:?Set the reviewed release version}"
+    : "${2:?Specify an existing release output directory}"
+    [[ -d "$2" && ! -L "$2" ]] || exit 1
+    arch="$(uname -m)"
+    [[ "$arch" == arm64 || "$arch" == x86_64 ]] || exit 1
+    archive="CodexGauge-$version-macos-$arch-adhoc-test.zip"
+fi
+if [[ "$mode" == "--check-archive" || "$mode" == "--release-archive" ]]; then
     stage=$(mktemp -d "$PWD/.build/quota-archive.XXXXXXXX")
     trap 'rm -rf -- "$stage"' EXIT
     bundle="$stage/Codex Gauge.app"
@@ -62,14 +72,18 @@ plutil -lint "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"
 check_layout "$bundle"
 codesign --verify --strict --verbose=1 "$bundle"
-if [[ "${1:-}" == "--check-archive" ]]; then
-    ditto -c -k --sequesterRsrc --keepParent "$bundle" "$stage/app.zip"
-    (cd "$stage" && shasum -a 256 app.zip > app.zip.sha256 && shasum -a 256 -c app.zip.sha256)
-    ditto -x -k "$stage/app.zip" "$stage/extracted"
+if [[ "$mode" == "--check-archive" || "$mode" == "--release-archive" ]]; then
+    ditto -c -k --sequesterRsrc --keepParent "$bundle" "$stage/$archive"
+    (cd "$stage" && shasum -a 256 "$archive" > "$archive.sha256" && shasum -a 256 -c "$archive.sha256")
+    ditto -x -k "$stage/$archive" "$stage/extracted"
     extracted="$stage/extracted/Codex Gauge.app"
     check_layout "$extracted"
     diff -qr "$bundle" "$extracted"
     codesign --verify --strict --verbose=1 "$extracted"
+    [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$extracted/Contents/Info.plist")" == "$version" ]]
+    if [[ "$mode" == "--release-archive" ]]; then
+        (set -o noclobber; cat "$stage/$archive" > "$2/$archive"; cat "$stage/$archive.sha256" > "$2/$archive.sha256")
+    fi
     echo "Verified local ad-hoc bundle, ZIP checksum and extracted contents."
     exit 0
 fi

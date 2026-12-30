@@ -6,6 +6,34 @@ import { join } from "node:path";
 import test from "node:test";
 import { planRelease, stableVersion } from "../../release-plan.mjs";
 
+test("release preparation binds the plan to a commit and resumes only its matching tag", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "gauge-release-resume-"));
+  const git = (...args) => execFileSync("git", args, {
+    cwd: directory,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    encoding: "utf8",
+  }).trim();
+  try {
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Release Test");
+    git("config", "user.email", "fixture@example.invalid");
+    git("commit", "--allow-empty", "-qm", "feat: initial feature");
+    const commit = git("rev-parse", "HEAD");
+    git("commit", "--allow-empty", "-qm", "docs: update guide");
+    await assert.rejects(planRelease(directory, "refs/heads/main"), /exact release commit/);
+    assert.equal((await planRelease(directory, commit)).version, "1.0.0");
+    git("tag", "v1.0.0", commit);
+    assert.equal(await planRelease(directory), null);
+    assert.equal((await planRelease(directory, commit)).version, "1.0.0");
+    git("tag", "v9.0.0", commit);
+    await assert.rejects(planRelease(directory, commit), /Multiple stable tags/);
+    git("tag", "-d", "v1.0.0");
+    await assert.rejects(planRelease(directory, commit), /does not match the planned version/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("strict stable SemVer excludes pre-releases, metadata and malformed versions", () => {
   assert.ok(stableVersion("1.2.3"));
   for (const value of ["v1.2.3", "1.02.3", "1.2", "1.2.3-alpha.1", "1.2.3+build", "garbage"]) {

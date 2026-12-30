@@ -17,7 +17,7 @@ SWIFT_FLAGS ?= --disable-sandbox
 COVERAGE_MIN ?= 90
 
 .PHONY: help tools test coverage lint lint-source lint-docs lint-workflows format audit-scanner-test archive-check \
-        build check ci policy policy-test security scan-grype scan-trivy scan-node scan-secrets scan-history scan-worktree report-coverage prepublish audit-remote install-hooks release-tools release-plan release-test
+        build install check ci policy policy-test security scan-grype scan-trivy scan-node scan-secrets scan-history scan-worktree report-coverage prepublish audit-remote install-hooks release-tools release-plan release-test
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,7 @@ help:
 	  'make lint           Lint Swift, Markdown and workflow YAML' \
 	  'make format         Format Swift sources and tests' \
 	  'make build          Build the local ad-hoc signed macOS app' \
+	  'make install        Build and install the app if no installation exists' \
 	  'make archive-check  Verify a clean build and ZIP round trip without installation' \
 	  'make policy-test    Test workflow policy offline' \
 	  'make policy         Verify action SHAs, release tags and 24h cooldown via GitHub' \
@@ -80,6 +81,9 @@ format:
 
 build:
 	./scripts/build-app.sh
+
+install:
+	./scripts/build-app.sh --install
 
 archive-check:
 	./scripts/build-app.sh --check-archive
